@@ -1,0 +1,59 @@
+{
+  "version": 2,
+  "id": "local-party-quiz",
+  "title": "Новый квиз",
+  "subtitle": "",
+  "badge": "Local Party Quiz",
+  "emptyTemplate": true,
+  "theme": {
+    "id": "new-year",
+    "stylesheet": "/themes/new-year.css",
+    "background": "#0B2724",
+    "accent": "#F4CB78"
+  },
+  "backgroundMusic": {
+    "src": "/media/background/festive-loop.wav",
+    "volume": 0.1
+  },
+  "rounds": [
+    {
+      "id": "round-1",
+      "title": "Раунд 1",
+      "prices": [
+        100,
+        200,
+        300,
+        400,
+        500
+      ]
+    }
+  ],
+  "topics": [
+    {
+      "id": "topic-1",
+      "title": "Тема 1",
+      "roundId": "round-1"
+    },
+    {
+      "id": "topic-2",
+      "title": "Тема 2",
+      "roundId": "round-1"
+    },
+    {
+      "id": "topic-3",
+      "title": "Тема 3",
+      "roundId": "round-1"
+    },
+    {
+      "id": "topic-4",
+      "title": "Тема 4",
+      "roundId": "round-1"
+    },
+    {
+      "id": "topic-5",
+      "title": "Тема 5",
+      "roundId": "round-1"
+    }
+  ],
+  "questions": []
+}
