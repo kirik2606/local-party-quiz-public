@@ -1,0 +1,94 @@
+import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';
+const source=readFileSync(new URL('../public/app.js',import.meta.url),'utf8').replace(/\ninit\(\);\s*$/,'');
+function render(expression,path='/tv'){const nodes={},element=()=>({addEventListener(){},classList:{},getAttribute(){return ''}}),context={document:{querySelector:s=>nodes[s]||(nodes[s]=element()),body:{},addEventListener(){}},location:{pathname:path},localStorage:{getItem(){return null}},setInterval(){},setTimeout(){},clearTimeout(){},URLSearchParams,console};vm.createContext(context);vm.runInContext(source,context);return vm.runInContext(`state={quiz:{badge:'Тест'},players:[],rounds:[{id:'r1',title:'Первый',status:'pending'},{id:'r2',title:'Второй',status:'pending'}]};info={joinUrl:'http://local/play'};${expression}`,context);}
+test('round list renders numbered rounds without depending on score pagination state',()=>{const html=render('roundsScreen()');assert.match(html,/Первый/);assert.match(html,/Второй/);assert.match(html,/>01</);assert.match(html,/>02</);});
+test('TV scoreboard limits visible rows while phone data remains intact',()=>{const html=render("state.players=Array.from({length:25},(_,i)=>({name:'Team'+i,score:100,id:String(i)}));scoreRows()");assert.ok((html.match(/class=\"score-row\"/g)||[]).length<=8);});
+
+test('host can adjust scores from rounds and questions, viewers do not receive controls',()=>{
+ const setup="state.isHost=true;state.players=[{id:'p1',name:'Команда',score:500}];";
+ assert.match(render(setup+'roundsScreen()', '/host'),/data-adjust/);
+ assert.match(render(setup+"state.current={id:'q',instanceId:'a',price:100,topic:'Тема',prompt:'Вопрос',options:[],answerType:'oral'};questionBody()",'/host'),/data-adjust/);
+ assert.doesNotMatch(render(setup+'roundsScreen()','/tv'),/data-adjust/);
+});
+test('selection animation is only scheduled for a new visible board choice',()=>{
+ assert.equal(render("state.current={id:'q',instanceId:'a'};state.phase='question';state.paused=false;shouldAnimateSelection(state,true,new Set())"),true);
+ assert.equal(render("state.current={id:'q',instanceId:'a'};state.phase='question';state.paused=true;shouldAnimateSelection(state,true,new Set())"),false);
+ assert.equal(render("state.current={id:'q',instanceId:'a'};state.phase='question';shouldAnimateSelection(state,true,new Set(['a']))"),false);
+});
+
+test('TV activation unmutes and primes both independent players in the same gesture',async()=>{
+ const result=await render(`(async()=>{
+ state.display={soundEnabled:true,musicEnabled:true,musicVolume:.1};state.quiz.backgroundMusic={src:'/media/bg.wav'};
+ const calls=[];audio.pause=()=>{};music.pause=()=>{};audio.muted=true;music.muted=true;audio.play=()=>{calls.push('clip');return Promise.resolve()};music.play=()=>{calls.push('music');return Promise.resolve()};
+ api=async()=>({});sync=async()=>{};updateMedia=()=>{};reportTv=()=>{};activation=()=>{};
+ const promise=activateTvSound();const immediate=calls.length;await promise;
+ return {immediate,clipMuted:audio.muted,musicMuted:music.muted,enabled:state.display.soundEnabled,calls};
+ })()`);
+ assert.equal(result.immediate,2);assert.equal(result.clipMuted,false);assert.equal(result.musicMuted,false);assert.equal(result.enabled,true);assert.equal(result.calls.join(','),'clip,music');
+});
+
+test('opening a media question stops background and never starts foreground; only a new host command plays',()=>{
+ const r=render(`(()=>{
+ const query=document.querySelector;document.querySelector=s=>s==='#question-video'?null:query(s);const calls=[];state.display={soundEnabled:true,musicEnabled:true,musicVolume:.1};state.quiz.backgroundMusic={src:'/bg.wav'};state.paused=false;state.host={required:false};
+ audio.paused=true;audio.pause=()=>{audio.paused=true};audio.play=()=>{calls.push('clip');audio.paused=false;return Promise.resolve()};
+ music.paused=false;music.pause=()=>{calls.push('stop-bg');music.paused=true};music.play=()=>{calls.push('bg');music.paused=false;return Promise.resolve()};reportTv=()=>{};
+ state.current={id:'q',instanceId:'attempt',audio:{'1':'/clip.wav'},audioSeq:0,stage:1};updateMedia();const onOpen=calls.filter(x=>x==='clip').length;
+ state.current.audioSeq=1;updateMedia();const onCommand=calls.filter(x=>x==='clip').length;
+ audio.paused=true;audio.ended=true;updateMedia();const bgDuringQuestion=calls.filter(x=>x==='bg').length;
+ state.paused=true;updateMedia();state.paused=false;updateMedia();const afterResume=calls.filter(x=>x==='clip').length;
+ state.current=null;updateMedia();return {onOpen,onCommand,bgDuringQuestion,afterResume,bgAfterExit:calls.filter(x=>x==='bg').length};
+ })()`);
+ assert.equal(r.onOpen,0);assert.equal(r.onCommand,1);assert.equal(r.bgDuringQuestion,0);assert.equal(r.afterResume,1);assert.equal(r.bgAfterExit,1);
+});
+
+test('video never starts on open or reload, and a new explicit command starts it once',()=>{
+ const result=render(`(()=>{
+ const video=$('#question-video'),calls=[];video.paused=true;video.pause=()=>{video.paused=true};video.play=()=>{calls.push('video');return Promise.resolve()};audio.paused=true;audio.pause=()=>{};music.pause=()=>{};
+ state.display={soundEnabled:true,musicEnabled:true};state.host={required:false};state.current={id:'v',instanceId:'v1',video:'/clip.mp4',videoSeq:12,audioSeq:0};
+ updateMedia();const onReload=calls.length;state.current.videoSeq++;updateMedia();updateMedia();return {onReload,afterCommand:calls.length};
+ })()`);assert.equal(result.onReload,0);assert.equal(result.afterCommand,1);
+});
+
+test('TV automatically prepares audio and fullscreen, without sending an activateSound override',async()=>{
+ const result=await render(`(async()=>{
+  state.display={soundEnabled:true,musicEnabled:true,fullscreenRequested:true,fullscreenSeq:0,musicVolume:.1};
+  state.quiz.backgroundMusic={src:'/media/bg.wav'};state.host={required:false};const calls=[],reports=[];
+  audio.paused=true;audio.pause=()=>{};music.pause=()=>{};audio.play=()=>{calls.push('silent');return Promise.resolve()};music.play=()=>{calls.push('background');return Promise.resolve()};
+  document.documentElement={requestFullscreen(){calls.push('fullscreen');document.fullscreenElement=this;return Promise.resolve()}};
+  api=async(path,body)=>{reports.push(body);return {}};await activateTvSound(true);
+  return {calls,soundReady,fullscreen:tvFullscreen(),blocked:autoplayBlocked||fullscreenBlocked,hidden:$('#tv-activation').hidden,override:reports.some(x=>x.activateSound)};
+ })()`);
+ assert.equal(result.calls.join(','),'silent,background,fullscreen');assert.equal(result.soundReady,true);assert.equal(result.fullscreen,true);assert.equal(result.blocked,false);assert.equal(result.hidden,true);assert.equal(result.override,false);
+});
+test('blocked autoplay and fullscreen remain independent; one click retries both before any await',async()=>{
+ const result=await render(`(async()=>{
+  state.display={soundEnabled:true,musicEnabled:true,fullscreenRequested:true,fullscreenSeq:0};state.host={required:false};state.quiz.backgroundMusic={src:'/bg.wav'};
+  let allow=false;const calls=[];audio.paused=true;audio.pause=()=>{};music.pause=()=>{};
+  const start=name=>{calls.push(name);return allow?Promise.resolve():Promise.reject(Object.assign(new Error('blocked'),{name:'NotAllowedError'}))};
+  audio.play=()=>start('audio');music.play=()=>start('music');
+  document.documentElement={requestFullscreen(){const p=start('full');if(allow)document.fullscreenElement=this;return p}};
+  reportTv=()=>{};await activateTvSound(true);const before={sound:autoplayBlocked,full:fullscreenBlocked,hidden:$('#tv-activation').hidden};
+  allow=true;calls.length=0;const p=activateTvSound();const immediate=calls.join(',');await p;
+  return {before,immediate,after:{sound:autoplayBlocked,full:fullscreenBlocked,hidden:$('#tv-activation').hidden}};
+ })()`);
+ assert.equal(result.before.sound,true);assert.equal(result.before.full,true);assert.equal(result.before.hidden,false);
+ assert.equal(result.immediate,'audio,music,full');assert.equal(result.after.sound,false);assert.equal(result.after.full,false);assert.equal(result.after.hidden,true);
+});
+test('fullscreen-only fallback respects host mute and missing fullscreen API does not break TV',async()=>{
+ const result=await render(`(async()=>{
+  state.display={soundEnabled:false,fullscreenRequested:true,fullscreenSeq:0};state.quiz.backgroundMusic={src:'/bg.wav'};
+  let calls=0;audio.play=music.play=()=>{calls++;return Promise.resolve()};reportTv=()=>{};
+  await activateTvSound(true);const before={blocked:fullscreenBlocked,hidden:$('#tv-activation').hidden};
+  document.documentElement={requestFullscreen(){document.fullscreenElement=this;return Promise.resolve()}};
+  await activateTvSound();return {before,calls,muted:!state.display.soundEnabled,hidden:$('#tv-activation').hidden,fullscreen:tvFullscreen()};
+ })()`);
+ assert.equal(result.before.blocked,true);assert.equal(result.before.hidden,false);assert.equal(result.calls,0);assert.equal(result.muted,true);assert.equal(result.hidden,true);assert.equal(result.fullscreen,true);
+});
+test('automatic activation on an open media question never starts the clip or background',async()=>{
+ const result=await render(`(async()=>{
+  state.display={soundEnabled:true,musicEnabled:true,fullscreenRequested:false};state.quiz.backgroundMusic={src:'/bg.wav'};state.current={id:'q',instanceId:'i',audio:{'1':'/clip.wav'},audioSeq:4};state.host={required:false};
+  const calls=[];audio.paused=true;audio.pause=()=>{};music.pause=()=>{};audio.play=()=>{calls.push(audio.src);return Promise.resolve()};music.play=()=>{calls.push('music');return Promise.resolve()};reportTv=()=>{};
+  await activateTvSound(true);return calls;
+ })()`);
+ assert.equal(result.join(','),'/media/unlock.wav');
+});
