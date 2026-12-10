@@ -1,0 +1,5 @@
+/* Festive palette and decoration only. Replace this sheet to retheme the engine. */
+:root{--bg:#0b2724;--accent:#f4cb78;--cream:#fff2d9;--muted:#b4c9bc;--panel:#153b31;--line:#365649;--cranberry:#853b43}
+.ambient{background:radial-gradient(ellipse at 10% 0,#375a3438,transparent 50%),radial-gradient(ellipse at 95% 5%,#853b4322,transparent 45%),linear-gradient(140deg,#071e1900,#08291c33)}
+.garland{position:fixed;z-index:-1;left:0;right:0;top:-5px;height:19px;background:radial-gradient(circle at 20px 9px,#f4cb78bb 0 3px,transparent 4px),radial-gradient(circle at 60px 9px,#ce7373aa 0 3px,transparent 4px);background-size:80px 18px;pointer-events:none;opacity:.75}
+.ornament>span{text-shadow:0 0 60px #f4cb7844}.ornament b{text-shadow:0 4px 30px #0003}.pairing:before{content:"✦";position:fixed;bottom:8%;left:5%;font-size:160px;line-height:1;color:#f4cb7806;z-index:-1;pointer-events:none}.round-card{background:linear-gradient(120deg,var(--panel),#173c2d)}.round-card.finished{background:var(--panel)}.game-board thead th{background:#294632}.game-board td{background:linear-gradient(135deg,#143c2c,#102f26)}.brand span{filter:drop-shadow(0 0 7px #f4cb7844)}

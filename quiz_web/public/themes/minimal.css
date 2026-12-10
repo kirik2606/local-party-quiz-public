@@ -1,0 +1,3 @@
+/* Neutral alternative. In quiz.json: theme.stylesheet = /themes/neutral.css */
+:root{--bg:#152331;--accent:#91c7ed;--cream:#f4f8fc;--muted:#b4c1ce;--panel:#20364a;--line:#3d5369;--green:#a9d7c5;--red:#f2acac}
+.garland,.ornament,.pairing:before{display:none}.ambient{background:radial-gradient(ellipse at top right,#91c7ed12,transparent 55%)}.game-board td{background:#1b3043}

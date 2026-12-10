@@ -1,0 +1,3 @@
+/* Seasonal and custom palettes are assigned from the shared server theme. */
+:root{--bg:#152331;--accent:#91c7ed;--cream:#f4f8fc;--muted:#b4c1ce;--panel:#20364a;--line:#3d5369;--green:#a9d7c5;--red:#f2acac}
+.garland,.pairing:before{display:none}.ambient{background:radial-gradient(ellipse at top right,color-mix(in srgb,var(--accent) 15%,transparent),transparent 55%)}.game-board thead th,.game-board td,.round-card{background:var(--panel)}.ornament>span{text-shadow:0 0 45px var(--accent)}.primary{color:#13251d!important}
