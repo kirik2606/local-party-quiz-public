@@ -145,6 +145,12 @@ def main(argv=None):
     build_dir.mkdir(parents=True, exist_ok=True)
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
+    license_path = Path(os.environ.get('QUIZ_NODE_LICENSE', str(node.parent / 'LICENSE')))
+    if not license_path.is_file():
+        parser.error('Node runtime LICENSE required; set QUIZ_NODE_LICENSE to the exact version license')
+    shutil.copyfile(license_path, output / 'NODE-LICENSE.txt')
+    for notice in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
+        shutil.copyfile(ROOT.parent / notice, output / notice)
     payload = build_dir / 'payload.zip'
     create_payload(ROOT, node, payload)
     payload_hash = hashlib.sha256(payload.read_bytes()).hexdigest()
