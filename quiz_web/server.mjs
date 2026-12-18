@@ -140,9 +140,11 @@ export function createQuizServer(options={}){
  function advanceAutomatic(now){
   const a=state.active,auto=state.auto;
   if(a?.phase==='question'){
-   // An empty roster must not vacuously advance. Wait for at least one original player.
+   // Keep an empty room parked. If the original roster is entirely offline after
+   // the grace period, a waiting late join can take part from the next question.
    const present=liveRoster(a,now);
-   if(present.length&&present.every(id=>Object.hasOwn(a.answers,id))){
+   const ready=present.length?present.every(id=>Object.hasOwn(a.answers,id)):state.players.some(p=>online(p.id,now));
+   if(ready){
     a.expectedCount=new Set([...present,...Object.keys(a.answers)]).size;revealQuestion(a);auto.nextAt=now+revealMs;changed();
    }
    return;

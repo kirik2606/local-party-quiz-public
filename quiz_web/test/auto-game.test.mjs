@@ -109,3 +109,18 @@ test('a set with only oral questions finishes without scoring or inventing a que
  assert.ok(done.rounds.every(r=>r.status==='finished'));
  assert.ok(!(await f.join('Поздний')).token);
 });
+
+test('a late join recovers an abandoned question without being allowed to answer it',async t=>{
+ const f=await fixture(t,{presenceMs:250});
+ await f.control('mode',{mode:'automatic'});const old=await f.join('Ушедший');await f.control('auto/start');
+ const initial=(await f.view()).current;
+ await new Promise(r=>setTimeout(r,350));
+ assert.equal((await f.view()).phase,'question','an empty room stays on the current question');
+ const late=await f.join('Новый');
+ assert.equal((await f.send(initial,late.token)).status,409);
+ const reveal=await f.until(s=>s.phase==='reveal',late.token);
+ assert.equal(reveal.current.id,initial.id);assert.equal(reveal.current.answerCount,0);
+ assert.ok(reveal.players.every(p=>p.score===0));
+ const next=await f.until(s=>s.current?.id==='b100',late.token);assert.equal(next.you.eligible,true);
+ assert.equal((await f.send(initial,old.token)).status,409);
+});
