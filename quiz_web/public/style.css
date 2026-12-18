@@ -10,3 +10,38 @@
 
 /* More than six levels: keep the board legible on TV and horizontally scrollable on the host. */
 .game-board.dense th:first-child{width:24%;font-size:19px;padding:12px}.game-board.dense .board-value,.tv .game-board.dense .board-value{font-size:clamp(15px,calc(195px / var(--column-count)),27px);padding:5px;overflow-wrap:anywhere}.game-board.dense thead th{font-size:15px;overflow-wrap:anywhere}.host .game-board.dense{min-width:calc(180px + 75px * var(--column-count))}.tv .game-board.dense{min-width:0}.tv .game-board.dense th:first-child{font-size:22px}
+
+/* Per-screen appearance. Never requires changes to a quiz archive or LAN traffic. */
+body[data-skin="winter"]{--bg:#0d1832;--panel:#172846;--cream:#f3f8ff;--muted:#b9c9e6;--accent:#a9d8fc;--line:#455b7b}
+body[data-skin="winter"] .ambient{background:radial-gradient(ellipse at 82% 9%,#4c81a84a 0%,transparent 42%),linear-gradient(145deg,#141c35,#0b1429)}
+body[data-skin="theatre"]{--bg:#30151d;--panel:#432630;--cream:#fff2e4;--muted:#e4c3ce;--accent:#f4cd94;--line:#754956}
+body[data-skin="theatre"] .ambient{background:repeating-linear-gradient(90deg,transparent 0 12vw,#0002 18vw,transparent 25vw),radial-gradient(ellipse at top,#7b3949 0%,#30151d 74%)}
+body[data-skin="aurora"]{--bg:#12172e;--panel:#222747;--cream:#f6f2ff;--muted:#c9c4e7;--accent:#a1e2cf;--line:#54557c}
+body[data-skin="aurora"] .ambient{background:radial-gradient(ellipse at 12% 9%,#2b8a755e,transparent 47%),radial-gradient(ellipse at 87% 14%,#7955ac74,transparent 49%),#11172d}
+body[data-skin]:not([data-skin="default"]) .game-board td,body[data-skin]:not([data-skin="default"]) .game-board th,body[data-skin]:not([data-skin="default"]) .round-card{background:var(--panel)}
+.appearance-panel{position:fixed;bottom:1rem;right:1rem;z-index:18;padding:1rem;display:grid;gap:.5rem;width:min(17rem,calc(100vw - 2rem));background:var(--panel);color:var(--cream);border:1px solid var(--line);border-radius:1rem;box-shadow:0 12px 35px #0006}
+.appearance-panel[hidden]{display:none}
+.appearance-panel select{background:var(--bg);color:var(--cream);border:1px solid var(--line);padding:.5rem;font:inherit;border-radius:.5rem}
+.appearance-panel .snow-option{display:flex;align-items:center;gap:.5rem;margin:0}
+.appearance-panel input[type="checkbox"]{width:auto;min-width:1.1rem;min-height:1.1rem;accent-color:var(--accent)}
+.snowfield{display:none;pointer-events:none;position:fixed;inset:0;z-index:0;overflow:hidden}
+body[data-snow="on"] .snowfield{display:block}
+.snowfield::before,.snowfield::after{content:"";position:absolute;inset:-190px 0 0;background-image:radial-gradient(circle at 33px 37px,#f6fcffe6 1.5px,transparent 2.5px),radial-gradient(circle at 122px 123px,#eefaff9e 1px,transparent 2px);background-size:188px 188px;animation:snow-fall 15s linear infinite;opacity:.62}
+.snowfield::after{background-position:66px 79px,25px 31px;opacity:.37;animation-duration:26s}
+@keyframes snow-fall{from{transform:translateY(-188px)}to{transform:translateY(0)}}
+.auto-lobby{display:grid;grid-template-columns:1fr minmax(18rem, .68fr);gap:clamp(1rem,4vw,3rem);align-items:center;margin-block:1.4rem}
+.auto-lobby .qr-card{margin:0}
+.auto-results{max-width:70rem;margin:1.6rem auto;animation:auto-in 430ms ease-out both}
+.auto-results .score-row:first-child{border-inline-start:4px solid var(--accent)}
+.auto-results .leaderboard{max-height:min(65vh,44rem);overflow:auto}
+.tv .auto-results .leaderboard{columns:2 24rem}
+.tv .auto-results #scores .score-row{break-inside:avoid}
+.tv .auto-results .section-label{column-span:all}
+.media-note{align-self:start;padding:1rem;border-radius:.8rem;background:var(--panel);color:var(--cream)}
+.skip-button{margin-top:.65rem}
+button.compact{width:auto;min-height:2.4rem;padding:.4rem .8rem}
+@keyframes auto-in{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@media (max-width:700px){.auto-lobby{grid-template-columns:1fr}.auto-results{margin-block:1rem}footer nav{flex-wrap:wrap}}
+@media (prefers-reduced-motion:reduce){.snowfield::before,.snowfield::after,.auto-results{animation:none}}
+.appearance-panel{top:4.5rem;bottom:auto}
+@media (max-width:560px){.header-right{gap:.65rem}.header-right .role-label{display:none}.header-right .compact{font-size:.75rem;padding-inline:.45rem}}
