@@ -17,17 +17,6 @@ test('selection animation is only scheduled for a new visible board choice',()=>
  assert.equal(render("state.current={id:'q',instanceId:'a'};state.phase='question';shouldAnimateSelection(state,true,new Set(['a']))"),false);
 });
 
-test('TV activation unmutes and primes both independent players in the same gesture',async()=>{
- const result=await render(`(async()=>{
- state.display={soundEnabled:true,musicEnabled:true,musicVolume:.1};state.quiz.backgroundMusic={src:'/media/bg.wav'};
- const calls=[];audio.pause=()=>{};music.pause=()=>{};audio.muted=true;music.muted=true;audio.play=()=>{calls.push('clip');return Promise.resolve()};music.play=()=>{calls.push('music');return Promise.resolve()};
- api=async()=>({});sync=async()=>{};updateMedia=()=>{};reportTv=()=>{};activation=()=>{};
- const promise=activateTvSound();const immediate=calls.length;await promise;
- return {immediate,clipMuted:audio.muted,musicMuted:music.muted,enabled:state.display.soundEnabled,calls};
- })()`);
- assert.equal(result.immediate,2);assert.equal(result.clipMuted,false);assert.equal(result.musicMuted,false);assert.equal(result.enabled,true);assert.equal(result.calls.join(','),'clip,music');
-});
-
 test('opening a media question stops background and never starts foreground; only a new host command plays',()=>{
  const r=render(`(()=>{
  const query=document.querySelector;document.querySelector=s=>s==='#question-video'?null:query(s);const calls=[];state.display={soundEnabled:true,musicEnabled:true,musicVolume:.1};state.quiz.backgroundMusic={src:'/bg.wav'};state.paused=false;state.host={required:false};
@@ -57,33 +46,33 @@ test('TV automatically prepares audio and fullscreen, without sending an activat
   audio.paused=true;audio.pause=()=>{};music.pause=()=>{};audio.play=()=>{calls.push('silent');return Promise.resolve()};music.play=()=>{calls.push('background');return Promise.resolve()};
   document.documentElement={requestFullscreen(){calls.push('fullscreen');document.fullscreenElement=this;return Promise.resolve()}};
   api=async(path,body)=>{reports.push(body);return {}};await activateTvSound(true);
-  return {calls,soundReady,fullscreen:tvFullscreen(),blocked:autoplayBlocked||fullscreenBlocked,hidden:$('#tv-activation').hidden,override:reports.some(x=>x.activateSound)};
+  return {calls,soundReady,fullscreen:tvFullscreen(),blocked:autoplayBlocked||fullscreenBlocked,override:reports.some(x=>x.activateSound)};
  })()`);
- assert.equal(result.calls.join(','),'silent,background,fullscreen');assert.equal(result.soundReady,true);assert.equal(result.fullscreen,true);assert.equal(result.blocked,false);assert.equal(result.hidden,true);assert.equal(result.override,false);
+ assert.equal(result.calls.join(','),'silent,background,fullscreen');assert.equal(result.soundReady,true);assert.equal(result.fullscreen,true);assert.equal(result.blocked,false);assert.equal(result.override,false);
 });
-test('blocked autoplay and fullscreen remain independent; one click retries both before any await',async()=>{
+test('blocked autoplay and fullscreen are reported independently; the display needs no prompt',async()=>{
  const result=await render(`(async()=>{
   state.display={soundEnabled:true,musicEnabled:true,fullscreenRequested:true,fullscreenSeq:0};state.host={required:false};state.quiz.backgroundMusic={src:'/bg.wav'};
   let allow=false;const calls=[];audio.paused=true;audio.pause=()=>{};music.pause=()=>{};
   const start=name=>{calls.push(name);return allow?Promise.resolve():Promise.reject(Object.assign(new Error('blocked'),{name:'NotAllowedError'}))};
   audio.play=()=>start('audio');music.play=()=>start('music');
   document.documentElement={requestFullscreen(){const p=start('full');if(allow)document.fullscreenElement=this;return p}};
-  reportTv=()=>{};await activateTvSound(true);const before={sound:autoplayBlocked,full:fullscreenBlocked,hidden:$('#tv-activation').hidden};
+  reportTv=()=>{};await activateTvSound(true);const before={sound:autoplayBlocked,full:fullscreenBlocked};
   allow=true;calls.length=0;const p=activateTvSound();const immediate=calls.join(',');await p;
-  return {before,immediate,after:{sound:autoplayBlocked,full:fullscreenBlocked,hidden:$('#tv-activation').hidden}};
+  return {before,immediate,after:{sound:autoplayBlocked,full:fullscreenBlocked}};
  })()`);
- assert.equal(result.before.sound,true);assert.equal(result.before.full,true);assert.equal(result.before.hidden,false);
- assert.equal(result.immediate,'audio,music,full');assert.equal(result.after.sound,false);assert.equal(result.after.full,false);assert.equal(result.after.hidden,true);
+ assert.equal(result.before.sound,true);assert.equal(result.before.full,true);
+ assert.equal(result.immediate,'audio,music,full');assert.equal(result.after.sound,false);assert.equal(result.after.full,false);
 });
 test('fullscreen-only fallback respects host mute and missing fullscreen API does not break TV',async()=>{
  const result=await render(`(async()=>{
   state.display={soundEnabled:false,fullscreenRequested:true,fullscreenSeq:0};state.quiz.backgroundMusic={src:'/bg.wav'};
   let calls=0;audio.play=music.play=()=>{calls++;return Promise.resolve()};reportTv=()=>{};
-  await activateTvSound(true);const before={blocked:fullscreenBlocked,hidden:$('#tv-activation').hidden};
+  await activateTvSound(true);const before={blocked:fullscreenBlocked};
   document.documentElement={requestFullscreen(){document.fullscreenElement=this;return Promise.resolve()}};
-  await activateTvSound();return {before,calls,muted:!state.display.soundEnabled,hidden:$('#tv-activation').hidden,fullscreen:tvFullscreen()};
+  await activateTvSound();return {before,calls,muted:!state.display.soundEnabled,fullscreen:tvFullscreen()};
  })()`);
- assert.equal(result.before.blocked,true);assert.equal(result.before.hidden,false);assert.equal(result.calls,0);assert.equal(result.muted,true);assert.equal(result.hidden,true);assert.equal(result.fullscreen,true);
+ assert.equal(result.before.blocked,true);assert.equal(result.calls,0);assert.equal(result.muted,true);assert.equal(result.fullscreen,true);
 });
 test('automatic activation on an open media question never starts the clip or background',async()=>{
  const result=await render(`(async()=>{
@@ -112,4 +101,31 @@ test('phone offers skip on an automatic media question without loading the clip'
  assert.doesNotMatch(render(setup+"state.you={eligible:true};questionBody()","/play"),/secret\.mp4/);
  const late=render(setup+"state.you={eligible:false};questionBody()","/play");
  assert.match(late,/следующем вопросе/);assert.doesNotMatch(late,/data-auto-skip/);
+});
+
+test('TV screens provide passive QR and media status with no settings, replace, pause or activation UI',()=>{
+ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
+ assert.doesNotMatch(html,/<select|id="appearance"|data-tv-activate/);
+ const setup="state.host={hasOwner:true,connected:false};state.mode='hosted';setConnection=()=>{};frame();";
+ const tv=render(setup+"$('#header').innerHTML+pairingScreen()");
+ assert.match(tv,/на компьютере/);
+ assert.doesNotMatch(tv,/<button|<select|<a|data-appearance|data-replace/);
+ const media=render("state.mode='automatic';state.phase='question';state.current={id:'q',video:'/clip.mp4',topic:'Видео',prompt:'Тест',options:[]};questionBody()");
+ assert.match(media,/<video/);assert.doesNotMatch(media,/<button|data-auto-media-toggle/);
+});
+test('TV renders live coordinator appearance and ignores old local browser settings',()=>{
+ const data=render("state.display={appearance:{theme:'aurora',snow:true}};document.body.dataset={};storage.get=()=> 'theatre';appearance();document.body.dataset");
+ assert.equal(data.skin,'aurora');assert.equal(data.snow,'on');
+});
+
+test('a live update arriving during a fetch is fetched again without waiting for polling',async()=>{
+ const revision=await render(`(async()=>{
+  let resolveFirst,calls=0;
+  api=async()=>++calls===1?await new Promise(r=>resolveFirst=r):({revision:2,quiz:{title:'Квиз'},serverTime:Date.now()});
+  setConnection=applyTheme=appearance=frame=stopStaleAutoMedia=patch=render=updateMedia=flushPending=()=>{};
+  const first=sync();await sync();
+  resolveFirst({revision:1,quiz:{title:'Квиз'},serverTime:Date.now()});
+  await first;return state.revision;
+ })()`);
+ assert.equal(revision,2);
 });
