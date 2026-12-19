@@ -17,6 +17,8 @@ export function lanAddresses(){
 function fail(message,status=400){const e=new Error(message);e.status=status;throw e;}
 export function normalizeAnswer(value){return String(value??'').normalize('NFC').toLocaleLowerCase('ru').replaceAll('ё','е').trim().replace(/\s+/g,' ');}
 const answerType=q=>q.answerType||'choice';
+const displayThemes=['default','winter','theatre','aurora'];
+const isDisplayAppearance=a=>!!a&&displayThemes.includes(a.theme)&&typeof a.snow==='boolean';
 export function validateQuiz(q){
  if(!q.id||!q.title||!Array.isArray(q.topics)||!Array.isArray(q.questions)||(!q.questions.length&&q.emptyTemplate!==true))fail('Неверный формат набора вопросов');
  const rounds=q.rounds||[{id:'default',title:'Тур'}],ids=new Set(),cells=new Set();
@@ -58,6 +60,7 @@ export function createQuizServer(options={}){
  state.interruptedRounds ||= [];state.finishedRounds ||= [];state.roundId ??= (v2||automatic())?null:'default';state.hostOwner ||= null;state.replacementArmed ||= false;
  for(const id of automatic()?[]:[...state.finishedRounds])if(quiz.questions.some(q=>qRound(q)===id&&!state.completed.includes(q.id))){state.finishedRounds=state.finishedRounds.filter(x=>x!==id);if(!state.interruptedRounds.includes(id))state.interruptedRounds.push(id);}
  state.display={soundEnabled:true,musicEnabled:true,musicVolume:quiz.backgroundMusic?.volume??0.08,fullscreenRequested:true,fullscreenSeq:0,videoSeq:0,...state.display};
+ if(!isDisplayAppearance(state.display.appearance))state.display.appearance={theme:'default',snow:false};
  if(!state.audioPolicyVersion){state.display.soundEnabled=true;state.audioPolicyVersion=1;}
  if(!state.fullscreenPolicyVersion){if(!state.display.fullscreenSeq)state.display.fullscreenRequested=true;state.fullscreenPolicyVersion=1;}
  state.tvStatus ||= {soundReady:false,fullscreen:false,autoplayBlocked:false};
@@ -221,7 +224,7 @@ export function createQuizServer(options={}){
    const url=new URL(req.url,'http://localhost'),path=url.pathname;
    const editorRoute=path==='/editor'||path.startsWith('/editor.')||path.startsWith('/api/editor/');
    if(editorRoute&&!editorMode)fail('Остановите игровой сервер, чтобы редактировать игру',409);
-   if(editorMode&&!editorRoute&&!['/api/info','/api/launcher/status','/api/launcher/reset'].includes(path)&&!path.startsWith('/media/')&&!path.startsWith('/editor-media/'))fail('Игровой сервер выключен. Запустите игру из приложения Windows.',409);
+   if(editorMode&&!editorRoute&&!['/api/info','/api/launcher/status','/api/launcher/reset','/api/launcher/appearance'].includes(path)&&!path.startsWith('/media/')&&!path.startsWith('/editor-media/'))fail('Игровой сервер выключен. Запустите игру из приложения Windows.',409);
    if(editorRoute){
     const local=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
     const localHost=/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host||'');
@@ -284,6 +287,14 @@ export function createQuizServer(options={}){
      if(!secret)fail('Маршрут не найден',404);
      const incoming=String(req.headers['x-launcher-token']||'');
      if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||Buffer.byteLength(incoming)!==Buffer.byteLength(secret)||!timingSafeEqual(Buffer.from(incoming),Buffer.from(secret)))fail('Только локальное приложение',403);
+     if(path==='/api/launcher/appearance'){
+      if(!isDisplayAppearance(b))fail('Выберите один из доступных фонов и укажите состояние снежинок');
+      const current=state.display.appearance;
+      if(current.theme!==b.theme||current.snow!==b.snow){
+       state.display.appearance={theme:b.theme,snow:b.snow};changed();
+      }
+      return reply(res,200,{appearance:state.display.appearance});
+     }
      if(path==='/api/launcher/mode'){
       if(!['automatic','hosted'].includes(b.mode))fail('Неизвестный режим игры');
       if(b.mode===state.mode)return reply(res,200,{mode:state.mode});
@@ -332,7 +343,6 @@ export function createQuizServer(options={}){
     }
     if(path==='/api/tv/status'){tvSeen=Date.now();
      const next={soundReady:!!b.soundReady,fullscreen:!!b.fullscreen,autoplayBlocked:!!b.autoplayBlocked,fullscreenBlocked:!!b.fullscreenBlocked,videoPlaying:!!b.videoPlaying};
-     if(b.activateSound===true){state.display.soundEnabled=true;changed();}
      if(Object.keys(next).some(k=>state.tvStatus[k]!==next[k])){state.tvStatus=next;changed();}return reply(res,200,{ok:true});
     }
     if(path==='/api/host/action'){

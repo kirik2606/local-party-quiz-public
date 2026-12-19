@@ -74,6 +74,16 @@ jobs:
         run: python quiz_web/launcher/build.py
       - name: Test migration, stop, restart and unrelated service protection
         run: python quiz_web/launcher/test_lifecycle.py
+      - name: Inspect compact Windows layout and capture screenshots
+        run: python quiz_web/launcher/test_layout.py quiz_web/release/layout-check
+      - name: Keep layout evidence for PRs
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-party-quiz-windows-layout
+          path: quiz_web/release/layout-check/
+          retention-days: 7
+          if-no-files-found: warn
       - name: Package verified release
         shell: pwsh
         run: |

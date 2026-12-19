@@ -8,7 +8,7 @@ export function soundClips(audio={}){
 export function createAutoMedia({
  wait=(fn,ms)=>setTimeout(fn,ms),cancel=id=>clearTimeout(id),report=()=>{},update=()=>{},
 }={}){
- let active=null,soundAllowed=false;
+ let active=null;
  const gapMs=15000;
  const notify=()=>update(active?{
   kind:active.kind,needsSound:active.needsSound,paused:active.paused,
@@ -38,8 +38,8 @@ export function createAutoMedia({
   const {element,kind}=c,{src}=c.clips[c.index],attempt=++c.attempt;
   if(element.getAttribute('src')!==src)element.src=src;
   if(fromStart){try{element.currentTime=0;}catch{}}
-  element.muted=kind==='video'&&(!soundAllowed||c.forceMuted);
-  c.needsSound=element.muted;notify();
+  element.muted=kind==='video'&&(c.soundEnabled===false||c.forceMuted);
+  c.needsSound=element.muted&&c.soundEnabled!==false;notify();
   function failed(error){
    if(active!==c||c.attempt!==attempt||c.paused||error?.name==='AbortError')return;
    if(error?.name==='NotAllowedError'){
@@ -50,13 +50,20 @@ export function createAutoMedia({
   try{
    Promise.resolve(element.play()).then(()=>{
     if(active!==c||c.attempt!==attempt||c.paused)return;
-    c.needsSound=element.muted;notify();report();
+    c.needsSound=element.muted&&c.soundEnabled!==false;notify();report();
    },failed);
   }catch(error){failed(error);}
  }
  function sync(config,paused=false){
   if(!config?.clips.length||!config.element){stop();return;}
-  if(active?.key===config.key&&active.element===config.element){setPaused(paused);return;}
+  if(active?.key===config.key&&active.element===config.element){
+   const changed=active.soundEnabled!==config.soundEnabled;
+   active.soundEnabled=config.soundEnabled;
+   if(changed)active.forceMuted=false;
+   const wasPaused=active.paused;setPaused(paused);
+   if(changed&&!paused&&!wasPaused&&!active.gap)play(active);
+   return;
+  }
   stop();
   const c={...config,paused,index:0,timer:null,gap:false,needsSound:false,attempt:0,forceMuted:false};
   c.onEnded=()=>queue(c);
@@ -75,12 +82,5 @@ export function createAutoMedia({
   else play(c);
   notify();
  }
- function enableSound(){
-  soundAllowed=true;
-  const c=active;if(!c)return false;
-  c.forceMuted=false;c.element.muted=false;c.needsSound=false;
-  if(!c.gap&&!c.paused)play(c);else notify();
-  return true;
- }
- return {sync,stop,setPaused,enableSound};
+ return {sync,stop,setPaused};
 }

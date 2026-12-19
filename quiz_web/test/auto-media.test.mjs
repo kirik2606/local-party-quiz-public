@@ -29,23 +29,19 @@ test('audio plays shortest to longest, waits 15 seconds, loops the last and canc
  }
  audio.end();controller.stop();tick();assert.equal(jobs.size,0);assert.equal(audio.plays.length,4);assert.equal(audio.paused,true);
 });
-test('muted video can replay, and the same gesture enables sound without restarting',async()=>{
- const {controller,tick,status}=setup(),video=new Element();video.src='/video';
- const config={element:video,clips:[{src:'/video'}],kind:'video',key:'v1'};
- controller.sync(config);
- assert.deepEqual(video.plays.at(-1),['/video',true,0]);
- video.currentTime=2;
- assert.equal(controller.enableSound(),true);
- assert.deepEqual(video.plays.at(-1),['/video',false,2]);
- video.end();tick();assert.deepEqual(video.plays.at(-1),['/video',false,0]);
- assert.ok(status.some(s=>s.needsSound));await Promise.resolve();
- assert.equal(status.at(-1).needsSound,false);
+test('a restricted browser falls back to muted video and repeats without a click',async()=>{
+ const {controller,tick,status}=setup(),video=new Element();video.src='/video';video.autoplay=false;
+ controller.sync({element:video,clips:[{src:'/video'}],kind:'video',key:'v1'});
+ await Promise.resolve();await Promise.resolve();
+ assert.deepEqual(video.plays.slice(0,2),[['/video',false,0],['/video',true,0]]);
+ video.end();tick();assert.deepEqual(video.plays.at(-1),['/video',true,0]);
+ assert.equal(status.at(-1).needsSound,true);
 });
-test('blocked audio waits for the TV gesture and pauses and resumes the same fragment',async()=>{
+test('blocked audio reports the browser restriction and can resume the same fragment when permitted',async()=>{
  const {controller,status}=setup(),audio=new Element();audio.autoplay=false;
  controller.sync({element:audio,clips:[{src:'/clip'}],kind:'audio',key:'a'});
  await Promise.resolve();await Promise.resolve();assert.equal(audio.plays.length,1);assert.equal(status.at(-1).needsSound,true);
- audio.autoplay=true;controller.enableSound();await Promise.resolve();audio.currentTime=4;
+ audio.autoplay=true;controller.setPaused(true);controller.setPaused(false);await Promise.resolve();audio.currentTime=4;
  controller.setPaused(true);assert.equal(audio.paused,true);controller.setPaused(false);
  assert.deepEqual(audio.plays.at(-1),['/clip',false,4]);
 });
@@ -56,5 +52,13 @@ test('late promise settlement for a departed question cannot change the new medi
  controller.sync({element:video,clips:[{src:'/video'}],kind:'video',key:'new'});
  reject(Object.assign(new Error('permission'),{name:'NotAllowedError'}));
  await Promise.resolve();await Promise.resolve();
- assert.equal(status.at(-1).kind,'video');assert.equal(status.at(-1).needsSound,true);
+ assert.equal(status.at(-1).kind,'video');assert.equal(status.at(-1).needsSound,false);
+});
+
+test('a passive TV attempts video sound when allowed without clicking or sending a gesture',async()=>{
+ const {controller,status}=setup(),video=new Element();video.src='/video';
+ controller.sync({element:video,clips:[{src:'/video'}],kind:'video',key:'without-click'});
+ await Promise.resolve();
+ assert.deepEqual(video.plays,[['/video',false,0]]);
+ assert.equal(status.at(-1).needsSound,false);
 });

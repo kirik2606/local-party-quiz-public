@@ -68,3 +68,29 @@ test('LAN clients cannot use launcher routes by spoofing the HTTP Host header',a
  });
  assert.equal(response.status,403);assert.equal((await f.state()).gameId,before.gameId);
 });
+
+test('PC appearance settings apply live, are launcher-only, and persist across reset and restart',async t=>{
+ const f=await fixture(t),secret={'x-launcher-token':'launcher-test-secret'};
+ const initial=await f.state();
+ assert.deepEqual(initial.display.appearance,{theme:'default',snow:false});
+ assert.equal((await f.req('/api/launcher/appearance',{theme:'winter',snow:true})).status,403);
+ assert.equal((await f.req('/api/launcher/appearance',{theme:'/themes/untrusted.css',snow:true},secret)).status,400);
+ assert.equal((await f.req('/api/launcher/appearance',{theme:'winter',snow:'true'},secret)).status,400);
+ const ac=new AbortController(); t.after(()=>ac.abort());
+ const events=await fetch('http://127.0.0.1:'+f.port+'/api/events',{signal:ac.signal});
+ const reader=events.body.getReader(),decoded=new TextDecoder();
+ assert.match(decoded.decode((await reader.read()).value),/data: /);
+ assert.equal((await f.req('/api/launcher/appearance',{theme:'winter',snow:true},secret)).status,200);
+ assert.match(decoded.decode((await reader.read()).value),/data: /);await reader.cancel();
+ const updated=await f.state();
+ assert.deepEqual(updated.display.appearance,{theme:'winter',snow:true});
+ assert.equal(updated.gameId,initial.gameId);
+ await f.admin('reset');
+ assert.deepEqual((await f.state()).display.appearance,{theme:'winter',snow:true});
+ const server=createQuizServer({quizFile:f.quizFile,dataDir:f.dataDir,publicDir:f.publicDir,launcherToken:'launcher-test-secret'});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ try{
+  const fresh=await fetch('http://127.0.0.1:'+server.address().port+'/api/state').then(r=>r.json());
+  assert.deepEqual(fresh.display.appearance,{theme:'winter',snow:true});
+ }finally{const closed=once(server,'close');server.close();server.closeAllConnections();await closed;}
+});

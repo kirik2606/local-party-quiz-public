@@ -9,6 +9,7 @@ python -m unittest discover -s quiz_web/launcher -p test_build.py
 # Только Windows x64:
 python quiz_web/launcher/build.py
 python quiz_web/launcher/test_lifecycle.py
+python quiz_web/launcher/test_layout.py
 ```
 
-Node 22+ x64 (рекомендуется 24), Python 3.12, .NET Framework C# compiler. Сборка использует встроенный Node, не требует npm install. Версия обновления берётся из GITHUB_RUN_NUMBER и GITHUB_RUN_ATTEMPT. Не меняйте адрес репозитория без согласованного перехода. Проверки CI не доказывают работу конкретного ТВ. Не переносите приватные исходники, старые релизы и историю.
+Node 22+ x64 (рекомендуется 24), Python 3.12, .NET Framework C# compiler. Сборка использует встроенный Node, не требует npm install. Версия обновления берётся из GITHUB_RUN_NUMBER и GITHUB_RUN_ATTEMPT. Не меняйте адрес репозитория без согласованного перехода. CI сохраняет снимки настоящего WinForms-окна в нескольких размерах с моделированием размеров и шрифта при 125–150%. Проверки CI не доказывают работу конкретного ТВ. Не переносите приватные исходники, старые релизы и историю.

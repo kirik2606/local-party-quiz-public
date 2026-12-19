@@ -132,8 +132,9 @@ test('interrupted round resumes remaining cells after restart without resetting 
  assert.equal((await f.act('startRound',{roundId:'r1'})).status,200);assert.deepEqual((await f.state()).completed,['text']);assert.equal((await f.state()).players[0].score,350);
  await f.act('open',{questionId:'oral'});await f.act('adjust',{playerId:p.player.id,delta:-100});await f.act('reveal');await f.act('board');const done=await f.state();assert.equal(done.rounds[0].status,'finished');assert.equal(done.players[0].score,250);assert.equal((await f.act('startRound',{roundId:'r1'})).status,409);
 });
-test('TV sound activation enables the master sound once and host can still mute',async t=>{
- const f=await fixture(t);await f.act('sound',{enabled:false});await f.req('/api/tv/status',{soundReady:true,activateSound:true});assert.equal((await f.state()).display.soundEnabled,true);
+test('TV telemetry cannot change master sound; the host retains the mute control',async t=>{
+ const f=await fixture(t);await f.act('sound',{enabled:false});await f.req('/api/tv/status',{soundReady:true,activateSound:true});assert.equal((await f.state()).display.soundEnabled,false);
+ await f.act('sound',{enabled:true});assert.equal((await f.state()).display.soundEnabled,true);
  await f.act('sound',{enabled:false});await f.req('/api/tv/status',{soundReady:true});assert.equal((await f.state()).display.soundEnabled,false);
 });
 

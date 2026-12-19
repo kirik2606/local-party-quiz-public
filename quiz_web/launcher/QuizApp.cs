@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Management;using System.Runtime.InteropServices;using System.Reflection;
 using System;using System.IO;using System.IO.Compression;using System.Diagnostics;using System.Windows.Forms;using System.Net;using System.Text;using System.Web.Script.Serialization;using System.Collections.Generic;using System.Threading;using System.Security.Cryptography;using System.Text.RegularExpressions;
 class QuizApp:Form{
@@ -7,16 +8,201 @@ class QuizApp:Form{
  Label updateStatus=new Label();Button checkUpdateButton,downloadUpdateButton;string availableTag=null,preparedTag=null,preparedDir=null,preparedHash=null;bool checkingUpdate=false,downloadingUpdate=false,updateHandoff=false,updateIdle=false;
  ComboBox modeSelect=new ComboBox();Label modeHelp=new Label();bool updatingMode=false;
  Process child;bool editorMode=false;Dictionary<string,Button> controlsByName=new Dictionary<string,Button>();string token=Guid.NewGuid().ToString("N"),baseUrl;int port;Label status=new Label();Label addresses=new Label();Label gameStatus=new Label();Label progressLabel=new Label();ProgressBar progress=new ProgressBar();ListView scores=new ListView();System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
- public QuizApp(int p){port=p;baseUrl="http://127.0.0.1:"+port;Text="Локальный квиз — управление";Width=800;Height=960;MinimumSize=new System.Drawing.Size(720,620);AutoScaleMode=AutoScaleMode.Dpi;StartPosition=FormStartPosition.CenterScreen;BackColor=System.Drawing.Color.FromArgb(11,39,36);ForeColor=System.Drawing.Color.FromArgb(255,242,207);Font=new System.Drawing.Font("Segoe UI",11);var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(24),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};Controls.Add(panel);panel.Controls.Add(new Label{Text="Квиз на вашем компьютере",Font=new System.Drawing.Font("Segoe UI",20,System.Drawing.FontStyle.Bold),AutoSize=true});status.AutoSize=true;status.Text="Подготовка…";panel.Controls.Add(status);var updates=new FlowLayoutPanel{Width=690,Height=88,WrapContents=true,Margin=new Padding(0,4,0,4)};updateStatus.Width=660;updateStatus.Height=28;updateStatus.Text="Версия: "+BuildVersion;updates.Controls.Add(updateStatus);Add(updates,"Проверить обновления",delegate{CheckUpdates();});checkUpdateButton=controlsByName["Проверить обновления"];Add(updates,"Скачать обновление",delegate{DownloadUpdate();});downloadUpdateButton=controlsByName["Скачать обновление"];downloadUpdateButton.Enabled=false;Add(updates,"Все релизы",delegate{OpenReleaseUrl(RepoUrl+"/releases");});addresses.Width=570;addresses.Height=75;panel.Controls.Add(addresses);
- var modeRow=new FlowLayoutPanel{Width=660,Height=48,Margin=new Padding(0,4,0,0)};
- modeRow.Controls.Add(new Label{Text="Режим:",AutoSize=true,Margin=new Padding(4,12,10,0)});
- modeSelect.DropDownStyle=ComboBoxStyle.DropDownList;modeSelect.Width=190;modeSelect.Margin=new Padding(0,8,12,0);
- modeSelect.Items.AddRange(new object[]{"С ведущим","Без ведущего"});modeSelect.SelectedIndex=0;
- modeSelect.SelectedIndexChanged+=delegate{if(!updatingMode)try{SelectMode(modeSelect.SelectedIndex==1?"automatic":"hosted");}catch(Exception e){MessageBox.Show(this,e.Message,"Режим игры");RefreshStatus();}};
- modeRow.Controls.Add(modeSelect);Add(modeRow,"Начать автоигру",delegate{AutoStart();});panel.Controls.Add(modeRow);
- modeHelp.Width=660;modeHelp.Height=50;modeHelp.Text="После запуска сервера выберите режим игры.";panel.Controls.Add(modeHelp);
- panel.Controls.Add(new Label{Text="Состояние игры",Font=new System.Drawing.Font("Segoe UI",15,System.Drawing.FontStyle.Bold),AutoSize=true,Margin=new Padding(3,14,3,6)});gameStatus.Width=660;gameStatus.Height=175;gameStatus.Text="Нет данных";panel.Controls.Add(gameStatus);progressLabel.Width=660;progressLabel.Height=26;panel.Controls.Add(progressLabel);progress.Width=660;progress.Height=18;panel.Controls.Add(progress);scores.Width=660;scores.Height=150;scores.View=View.Details;scores.FullRowSelect=true;scores.GridLines=true;scores.Columns.Add("Участник",320);scores.Columns.Add("Очки",120);scores.Columns.Add("Связь",150);panel.Controls.Add(scores);var row=new FlowLayoutPanel{Width=660,Height=180};panel.Controls.Add(row);panel.Controls.SetChildIndex(row,panel.Controls.GetChildIndex(modeRow));Add(row,"Запустить игру",delegate{StartServer();});Add(row,"Редактор игры",delegate{Open("/editor");});Add(row,"Открыть телевизор",delegate{Open("/tv");});Add(row,"Пульт ведущего",delegate{Open("/host");});Add(row,"Игроки",delegate{Open("/play");});Add(row,"Остановить игру",delegate{StopServer();});Add(row,"Заменить ведущего",delegate{Admin("replace");});Add(row,"Сбросить сессию",delegate{if(MessageBox.Show("Очки, участники, ведущий и ход раундов будут сброшены. Вопросы, оформление, медиа и черновик сохранятся. Начать новую сессию?","Новая сессия",MessageBoxButtons.YesNo)==DialogResult.Yes)Admin("reset");});Add(row,"Проверить ПК",delegate{MessageBox.Show(CheckPc(),"Проверка компьютера");});Add(row,"Компоненты Windows",delegate{Downloads();});panel.Controls.Add(new Label{Width=570,Height=70,Text="Все устройства подключите к одной сети Wi-Fi.\nОткройте экран телевизора. Игроки подключаются по QR-коду.\nДанные игры сохраняются при закрытии приложения."});panel.Controls.Add(updates);timer.Interval=2000;timer.Tick+=delegate{RefreshStatus();};Shown+=delegate{try{RefreshStatus();timer.Start();CheckUpdates();}catch(Exception e){status.Text=e.Message;Log(e.ToString());}};FormClosing+=delegate(object sender,FormClosingEventArgs closing){if(downloadingUpdate&&!updateHandoff){closing.Cancel=true;MessageBox.Show(this,"Дождитесь окончания скачивания обновления.","Обновление");return;}if(!updateHandoff)DiscardPrepared();timer.Stop();try{if(child!=null&&!child.HasExited)StopServer();}catch(Exception e){Log(e.ToString());}timer.Stop();};}
- void Add(Control p,string title,Action action){var b=new Button{Text=title,Width=180,Height=40,BackColor=System.Drawing.Color.FromArgb(244,203,120),ForeColor=System.Drawing.Color.FromArgb(11,39,36),FlatStyle=FlatStyle.Flat};b.Click+=delegate{try{action();}catch(Exception e){MessageBox.Show(e.Message,"Квиз");}};p.Controls.Add(b);controlsByName[title]=b;}
+ readonly Color Ink=Color.FromArgb(22,39,35), Accent=Color.FromArgb(244,203,120), Card=Color.FromArgb(28,57,51), Paper=Color.FromArgb(252,244,227), Muted=Color.FromArgb(189,210,202);
+ readonly Panel heading=new Panel(),primary=new Panel(),body=new Panel(),dashboard=new Panel();
+ readonly Panel gameCard=new Panel(),appearanceCard=new Panel(),networkCard=new Panel(),scoreCard=new Panel(),toolsCard=new Panel();
+ readonly Label headingTitle=new Label(),gameTitle=new Label(),appearanceTitle=new Label(),networkTitle=new Label(),scoreTitle=new Label(),toolsTitle=new Label(),appearanceHint=new Label(),tvPolicy=new Label();
+ readonly ComboBox themeSelect=new ComboBox();
+ readonly CheckBox snowChoice=new CheckBox();
+ readonly ToolTip fullText=new ToolTip();
+ static readonly string[] ThemeIds={"default","winter","theatre","aurora"};
+ static readonly string[] PrimaryActions={"Запустить игру","Остановить игру","Открыть телевизор","Редактор игры","Начать автоигру"};
+ static readonly string[] NetworkActions={"Пульт ведущего","Игроки","Заменить ведущего","Сбросить сессию"};
+ static readonly string[] ToolsActions={"Проверить обновления","Скачать обновление","Все релизы","Проверить ПК","Компоненты Windows"};
+ bool updatingAppearance,arranging;
+ float layoutScale=1f;
+ int layoutColumns;
+ public QuizApp(int p,bool layoutTest=false){
+  port=p;baseUrl="http://127.0.0.1:"+port;Text="Локальный квиз — управление";
+  AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
+  BackColor=Ink;ForeColor=Paper;Font=new Font("Segoe UI",10);
+  using(var graphics=CreateGraphics())layoutScale=Math.Max(1f,graphics.DpiX/96f);
+  var area=Screen.PrimaryScreen.WorkingArea;MinimumSize=new Size(D(420),D(320));
+  Size=new Size(Math.Min(D(1000),area.Width-D(12)),Math.Min(D(650),area.Height-D(12)));
+  SuspendLayout();
+  heading.TabIndex=0;primary.TabIndex=1;body.TabIndex=2;
+  heading.BackColor=Ink;primary.BackColor=Ink;body.AutoScroll=true;body.TabStop=false;dashboard.TabStop=false;
+  Controls.Add(heading);Controls.Add(primary);Controls.Add(body);body.Controls.Add(dashboard);
+  TitleLabel(heading,headingTitle,"Local Party Quiz");headingTitle.Font=new Font(Font.FontFamily,18,FontStyle.Bold);
+  AddLabel(heading,status,Muted);status.Text="Сервер остановлен";
+  Add(primary,"Запустить игру",delegate{StartServer();}).Text="Запустить сервер";
+  Add(primary,"Остановить игру",delegate{StopServer();}).Text="Остановить";
+  Add(primary,"Открыть телевизор",delegate{Open("/tv");}).Text="Экран ТВ";
+  Add(primary,"Редактор игры",delegate{Open("/editor");}).Text="Редактор";
+  Add(primary,"Начать автоигру",delegate{AutoStart();});
+  foreach(Panel card in new[]{gameCard,appearanceCard,networkCard,scoreCard,toolsCard}){
+   card.BackColor=Card;card.TabIndex=dashboard.Controls.Count;dashboard.Controls.Add(card);
+  }
+  TitleLabel(gameCard,gameTitle,"Игра");
+  modeSelect.DropDownStyle=ComboBoxStyle.DropDownList;modeSelect.AccessibleName="Режим игры";
+  modeSelect.Items.AddRange(new object[]{"С ведущим","Без ведущего"});modeSelect.SelectedIndex=0;gameCard.Controls.Add(modeSelect);
+  modeSelect.SelectedIndexChanged+=delegate{if(!updatingMode)try{SelectMode(modeSelect.SelectedIndex==1?"automatic":"hosted");}catch(Exception e){MessageBox.Show(this,e.Message,"Режим игры");RefreshStatus();}};
+  AddLabel(gameCard,modeHelp,Muted);AddLabel(gameCard,gameStatus,Paper);AddLabel(gameCard,progressLabel,Muted);gameCard.Controls.Add(progress);
+  TitleLabel(appearanceCard,appearanceTitle,"Оформление ТВ");
+  themeSelect.DropDownStyle=ComboBoxStyle.DropDownList;themeSelect.AccessibleName="Тематический фон ТВ";
+  themeSelect.Items.AddRange(new object[]{"Как в наборе","Зимняя ночь","Красный бархат","Северное сияние"});
+  themeSelect.SelectedIndex=0;appearanceCard.Controls.Add(themeSelect);
+  snowChoice.Text="Снежинки на ТВ";snowChoice.AutoEllipsis=true;appearanceCard.Controls.Add(snowChoice);
+  themeSelect.SelectedIndexChanged+=delegate{SaveAppearance();};snowChoice.CheckedChanged+=delegate{SaveAppearance();};
+  AddLabel(appearanceCard,appearanceHint,Muted);appearanceHint.Text="Меняется на экране ТВ сразу, без перезагрузки.";
+  TitleLabel(networkCard,networkTitle,"Подключение");
+  AddLabel(networkCard,addresses,Paper);AddLabel(networkCard,tvPolicy,Muted);
+  Add(networkCard,"Пульт ведущего",delegate{Open("/host");});
+  Add(networkCard,"Игроки",delegate{Open("/play");});
+  Add(networkCard,"Заменить ведущего",delegate{Admin("replace");}).Text="Сменить ведущего";
+  Add(networkCard,"Сбросить сессию",delegate{if(MessageBox.Show(this,"Очки, участники и ход раундов будут сброшены. Вопросы, оформление и медиа сохранятся. Начать новую сессию?","Новая сессия",MessageBoxButtons.YesNo)==DialogResult.Yes)Admin("reset");});
+  TitleLabel(scoreCard,scoreTitle,"Участники");
+  scores.View=View.Details;scores.FullRowSelect=true;scores.HideSelection=false;scores.GridLines=false;
+  scores.AccessibleName="Очки и состояние участников";scores.BackColor=Ink;scores.ForeColor=Paper;
+  scores.Columns.Add("Участник");scores.Columns.Add("Очки");scores.Columns.Add("Связь");scoreCard.Controls.Add(scores);
+  TitleLabel(toolsCard,toolsTitle,"Обновления и диагностика");
+  AddLabel(toolsCard,updateStatus,Muted);updateStatus.Text="Версия: "+BuildVersion;
+  checkUpdateButton=Add(toolsCard,"Проверить обновления",delegate{CheckUpdates();});
+  downloadUpdateButton=Add(toolsCard,"Скачать обновление",delegate{DownloadUpdate();});downloadUpdateButton.Enabled=false;
+  Add(toolsCard,"Все релизы",delegate{OpenReleaseUrl(RepoUrl+"/releases");});
+  Add(toolsCard,"Проверить ПК",delegate{MessageBox.Show(this,CheckPc(),"Проверка компьютера");});
+  Add(toolsCard,"Компоненты Windows",delegate{Downloads();});
+  ClearStats();UpdateButtons(false,false);ResumeLayout(true);ArrangeDashboard();
+  Resize+=delegate{ArrangeDashboard();};
+  timer.Interval=2000;timer.Tick+=delegate{RefreshStatus();};
+  if(!layoutTest)Shown+=delegate{try{RefreshStatus();timer.Start();CheckUpdates();}catch(Exception e){status.Text=e.Message;Log(e.ToString());}};
+  FormClosing+=delegate(object sender,FormClosingEventArgs closing){
+   if(downloadingUpdate&&!updateHandoff){closing.Cancel=true;MessageBox.Show(this,"Дождитесь окончания скачивания обновления.","Обновление");return;}
+   if(!updateHandoff)DiscardPrepared();timer.Stop();try{if(child!=null&&!child.HasExited)StopServer();}catch(Exception e){Log(e.ToString());}timer.Stop();
+  };
+ }
+ int D(int n){return (int)Math.Round(n*layoutScale);}
+ void AddLabel(Control p,Label label,Color color){label.ForeColor=color;label.AutoEllipsis=true;p.Controls.Add(label);}
+ void TitleLabel(Control p,Label label,string caption){AddLabel(p,label,Accent);label.Text=caption;label.Font=new Font(Font,FontStyle.Bold);}
+ Button Add(Control p,string title,Action action){
+  var b=new Button{Text=title,AccessibleName=title,AutoEllipsis=true,BackColor=Object.ReferenceEquals(p,primary)?Accent:Ink,ForeColor=Object.ReferenceEquals(p,primary)?Ink:Paper,FlatStyle=FlatStyle.Flat,TabIndex=p.Controls.Count,UseVisualStyleBackColor=false};
+  b.FlatAppearance.BorderColor=Color.FromArgb(102,131,117);
+  b.Click+=delegate{try{action();}catch(Exception e){MessageBox.Show(this,e.Message,"Квиз");}};p.Controls.Add(b);controlsByName[title]=b;return b;
+ }
+ int ArrangeButtons(Control panel,string[] keys,int x,int y,int width,int preferred,int maxColumns){
+  int columns=Math.Max(1,Math.Min(maxColumns,(width+D(6))/(D(preferred)+D(6))));
+  int step=(width+D(6))/columns;
+  for(int i=0;i<keys.Length;i++){
+   int column=i%columns,bx=x+column*step;
+   controlsByName[keys[i]].SetBounds(bx,y+(i/columns)*D(39),Math.Max(1,column==columns-1?x+width-bx:step-D(6)),D(34));
+  }
+  return y+((keys.Length+columns-1)/columns)*D(39);
+ }
+ void Place(Control c,int x,int y,int w,int h){c.SetBounds(x,y,Math.Max(w,1),Math.Max(h,1));}
+ int CardLayout(Panel card,int x,int y,int w){
+  int pad=D(12),cw=w-2*pad,h;
+  if(card==gameCard){
+   Place(gameTitle,pad,D(10),cw,D(22));Place(modeSelect,pad,D(34),cw,D(30));Place(modeHelp,pad,D(66),cw,D(37));
+   Place(gameStatus,pad,D(106),cw,D(102));Place(progressLabel,pad,D(209),cw,D(22));Place(progress,pad,D(233),cw,D(11));h=D(256);
+  }else if(card==appearanceCard){
+   Place(appearanceTitle,pad,D(10),cw,D(22));Place(themeSelect,pad,D(35),cw,D(30));Place(snowChoice,pad,D(66),cw,D(29));
+   Place(appearanceHint,pad,D(97),cw,D(34));h=D(137);
+  }else if(card==networkCard){
+   Place(networkTitle,pad,D(10),cw,D(22));Place(addresses,pad,D(34),cw,D(56));Place(tvPolicy,pad,D(91),cw,D(43));
+   h=ArrangeButtons(card,NetworkActions,pad,D(138),cw,137,2)+D(7);
+  }else if(card==scoreCard){
+   Place(scoreTitle,pad,D(10),cw,D(22));Place(scores,pad,D(34),cw,D(128));
+   scores.Columns[0].Width=Math.Max(D(72),cw-D(131));scores.Columns[1].Width=D(47);scores.Columns[2].Width=D(65);h=D(173);
+  }else{
+   Place(toolsTitle,pad,D(10),cw,D(22));Place(updateStatus,pad,D(35),cw,D(32));
+   h=ArrangeButtons(card,ToolsActions,pad,D(69),cw,145,3)+D(7);
+  }
+  Place(card,x,y,w,h);return y+h+D(9);
+ }
+ void ArrangeDashboard(){
+  if(arranging||ClientSize.Width<=D(60))return;arranging=true;
+  try{
+   int w=ClientSize.Width,margin=D(12);
+   Place(heading,0,0,w,D(59));Place(headingTitle,margin,D(4),w-2*margin,D(31));Place(status,margin,D(36),w-2*margin,D(21));
+   int top=heading.Bottom,primaryBottom=ArrangeButtons(primary,PrimaryActions,margin,D(2),w-2*margin,112,5);
+   Place(primary,0,top,w,primaryBottom+D(3));top=primary.Bottom;
+   Place(body,0,top,w,ClientSize.Height-top);
+   int wide=w-2*margin-D(18),gap=D(10),left=margin,right=margin;
+   layoutColumns=wide>=D(700)?2:1;
+   int col=layoutColumns==2?(wide-gap)/2:wide,xx=layoutColumns==2?margin+col+gap:margin;
+   left=CardLayout(gameCard,margin,left,col);
+   if(layoutColumns==1){
+    right=CardLayout(appearanceCard,margin,left,col);
+    right=CardLayout(networkCard,margin,right,col);
+    right=CardLayout(scoreCard,margin,right,col);
+    right=CardLayout(toolsCard,margin,right,col);
+   }else{
+    int second=wide-col-gap;
+    left=CardLayout(scoreCard,margin,left,col);
+    right=CardLayout(appearanceCard,xx,right,second);
+    right=CardLayout(networkCard,xx,right,second);
+    right=CardLayout(toolsCard,xx,right,second);
+   }
+   var scroll=body.AutoScrollPosition;
+   var needed=new Size(0,Math.Max(left,right));
+   if(body.AutoScrollMinSize!=needed)body.AutoScrollMinSize=needed;
+   scroll=body.AutoScrollPosition;Place(dashboard,scroll.X,scroll.Y,w-D(17),needed.Height);
+  }finally{arranging=false;}
+ }
+ void ShowAppearance(Dictionary<string,object> d){
+  var display=d["display"] as Dictionary<string,object>;
+  var prefs=display==null?null:display["appearance"] as Dictionary<string,object>;
+  updatingAppearance=true;
+  try{
+   int index=prefs==null?0:Array.IndexOf(ThemeIds,Convert.ToString(prefs["theme"]));
+   int selected=Math.Max(index,0);if(themeSelect.SelectedIndex!=selected)themeSelect.SelectedIndex=selected;
+   snowChoice.Checked=Flag(prefs,"snow");
+   themeSelect.Enabled=true;snowChoice.Enabled=true;appearanceHint.Text="На ТВ применяется сразу, без перезагрузки.";
+  }finally{updatingAppearance=false;}
+ }
+ void SaveAppearance(){
+  if(updatingAppearance||!themeSelect.Enabled||themeSelect.SelectedIndex<0)return;
+  try{Call("/api/launcher/appearance",new JavaScriptSerializer().Serialize(new{theme=ThemeIds[themeSelect.SelectedIndex],snow=snowChoice.Checked}));}
+  catch(Exception e){MessageBox.Show(this,e.Message,"Оформление ТВ");}
+  RefreshStatus();
+ }
+ static int TestLayout(string output){
+  Directory.CreateDirectory(output);var lines=new List<string>();
+  using(var app=new QuizApp(8794,true)){
+   app.StartPosition=FormStartPosition.Manual;app.Location=new Point(0,0);app.Show();Application.DoEvents();
+   foreach(var spec in new[]{"1366x768-100","1280x720-125","1280x720-150","narrow-150"}){
+    bool narrow=spec.StartsWith("narrow");int scale=Int32.Parse(spec.Substring(spec.LastIndexOf('-')+1));
+    int width=narrow?720:spec.StartsWith("1366")?1366:1280, height=narrow?580:spec.StartsWith("1366")?768:720;
+    app.layoutScale=scale/100f;app.Font=new Font("Segoe UI",10*app.layoutScale);
+    app.headingTitle.Font=new Font("Segoe UI",18*app.layoutScale,FontStyle.Bold);
+    app.MinimumSize=Size.Empty;app.Size=new Size(width,height);
+    app.UpdateButtons(true,false);
+    app.controlsByName["Начать автоигру"].Enabled=true;app.modeSelect.Enabled=true;
+    app.themeSelect.Enabled=true;app.snowChoice.Enabled=true;
+    app.updatingAppearance=true;app.themeSelect.SelectedIndex=1;app.snowChoice.Checked=true;app.updatingAppearance=false;
+    app.status.Text="Сервер работает  ·  Порт 8787";
+    app.gameStatus.Text="Демонстрационная игра · Приём ответов\nБез ведущего  ·  3 участника на связи\nРаунд 1 / 3  ·  Ответили 2 / 3\nВопрос: Какая бывает зима?";
+    app.modeHelp.Text="Автоигра: каждый отвечает или пропускает вопрос на телефоне.";
+    app.addresses.Text="Игроки: http://192.0.2.10:8787/play\nЭкран ТВ: http://192.0.2.10:8787/tv";
+    app.tvPolicy.Text="ТВ подключён · Звук готов";
+    app.progressLabel.Text="Разыграно 4 / 15 вопросов";app.progress.Value=28;
+    app.scores.Items.Clear();var row=new ListViewItem("Команда А");row.SubItems.Add("300");row.SubItems.Add("На связи");app.scores.Items.Add(row);
+    app.ArrangeDashboard();app.body.AutoScrollPosition=Point.Empty;Application.DoEvents();
+    if(app.layoutColumns!=(narrow?1:2))throw new IOException("Wrong column count: "+spec);
+    foreach(var key in PrimaryActions)if(!app.primary.ClientRectangle.Contains(app.controlsByName[key].Bounds))throw new IOException("Clipped fixed command: "+key);
+    if(app.body.Top<app.primary.Bottom||app.body.Height<app.D(150))throw new IOException("No usable content viewport: "+spec);
+    if(!narrow&&app.appearanceCard.Bottom>app.body.ClientSize.Height)throw new IOException("Landscape appearance controls are below fold: "+spec);
+    if(!app.SelectNextControl(null,true,true,true,true)||app.ActiveControl==null)throw new IOException("No keyboard focus: "+spec);
+    using(var bitmap=new Bitmap(width,height)){app.DrawToBitmap(bitmap,new Rectangle(0,0,width,height));bitmap.Save(Path.Combine(output,spec+".png"),System.Drawing.Imaging.ImageFormat.Png);}
+    int primaryTop=app.primary.Top;app.body.ScrollControlIntoView(app.toolsCard);Application.DoEvents();
+    if(app.primary.Top!=primaryTop)throw new IOException("Fixed controls scrolled: "+spec);
+    lines.Add("PASS: fixed commands, focus, scroll separation; "+spec+"; "+app.layoutColumns.ToString()+" column"+(narrow?"":"s")+", content "+app.body.ClientSize.Width+"x"+app.body.ClientSize.Height);
+   }
+   app.Close();
+  }
+  File.WriteAllLines(Path.Combine(output,"layout-report.txt"),lines);
+  return 0;
+ }
  static void Extract(){
  var marker=Path.Combine(Runtime,".complete");if(File.Exists(marker)&&File.Exists(Path.Combine(Runtime,"node.exe"))&&File.Exists(Path.Combine(Runtime,"server.mjs")))return;
  Directory.CreateDirectory(Runtime);using(var stream=typeof(QuizApp).Assembly.GetManifestResourceStream("payload.zip"))using(var archive=new ZipArchive(stream,ZipArchiveMode.Read)){
@@ -247,18 +433,19 @@ class QuizApp:Form{
  void ClearStats(){gameStatus.Text="Нет актуальных данных о сессии";progressLabel.Text="Прогресс недоступен";progress.Value=0;scores.Items.Clear();}
  void UpdateButtons(bool game,bool editing){updateIdle=!game&&!editing;RefreshUpdateButton();controlsByName["Сбросить сессию"].Enabled=!downloadingUpdate;foreach(var name in new[]{"Открыть телевизор","Пульт ведущего","Игроки","Заменить ведущего"})controlsByName[name].Enabled=game;controlsByName["Редактор игры"].Enabled=!game&&!downloadingUpdate;
   controlsByName["Запустить игру"].Enabled=!game&&!downloadingUpdate;controlsByName["Запустить игру"].Text="Запустить сервер";
-  modeSelect.Enabled=false;controlsByName["Начать автоигру"].Enabled=false;
-  if(!game)modeHelp.Text="После запуска сервера выберите режим игры.";
- controlsByName["Остановить игру"].Enabled=game||editing;controlsByName["Остановить игру"].Text=editing?"Закрыть редактор":"Остановить игру";}
+  if(!game){modeSelect.Enabled=false;controlsByName["Начать автоигру"].Enabled=false;modeHelp.Text="После запуска сервера выберите режим игры.";}
+  if(!game&&!editing){themeSelect.Enabled=false;snowChoice.Enabled=false;appearanceHint.Text="Для изменения запустите сервер или редактор.";}
+ controlsByName["Остановить игру"].Enabled=game||editing;controlsByName["Остановить игру"].Text=editing?"Закрыть редактор":"Остановить";}
  void RefreshStatus(){
   var serializer=new JavaScriptSerializer();serializer.MaxJsonLength=12*1024*1024;bool gameReady=false;
-  try{var obj=serializer.Deserialize<Dictionary<string,object>>(Call("/api/info"));bool editing=obj.ContainsKey("editorMode")&&Convert.ToBoolean(obj["editorMode"]);UpdateButtons(!editing,editing);if(editing){status.Text="Режим редактирования · игровой сервер выключен";addresses.Text="Редактор доступен только на этом компьютере.";ClearStats();return;}bool auto=Convert.ToString(obj["mode"])=="automatic";gameReady=Flag(obj,"gameReady");
+  try{var obj=serializer.Deserialize<Dictionary<string,object>>(Call("/api/info"));bool editing=obj.ContainsKey("editorMode")&&Convert.ToBoolean(obj["editorMode"]);UpdateButtons(!editing,editing);if(editing){status.Text="Режим редактирования · игровой сервер выключен";addresses.Text="Редактор доступен только на этом компьютере.";tvPolicy.Text="Экран ТВ выключен во время редактирования.";ClearStats();var editStatus=serializer.Deserialize<Dictionary<string,object>>(Call("/api/launcher/status"));ShowAppearance(editStatus);return;}bool auto=Convert.ToString(obj["mode"])=="automatic";gameReady=Flag(obj,"gameReady");
    addresses.Text="Игроки: "+obj["joinUrl"]+"\nТелевизор: "+obj["tvUrl"]+(auto?"":"\nВедущий: "+obj["hostUrl"]);
    controlsByName["Пульт ведущего"].Enabled=!auto;controlsByName["Заменить ведущего"].Enabled=!auto;
    status.Text=gameReady?"Сервер работает · порт "+port:"Игра не подготовлена · остановите сервер и откройте редактор";}
-  catch{bool busy=Listener()!=0;status.Text=!busy?"Сервер остановлен. Игра недоступна.":"Порт занят или сервер не отвечает. Проверьте журнал.";ClearStats();UpdateButtons(false,false);updateIdle=!busy;RefreshUpdateButton();controlsByName["Остановить игру"].Enabled=busy;addresses.Text="Откройте редактор или запустите игру.";return;}
+  catch{bool busy=Listener()!=0;status.Text=!busy?"Сервер остановлен. Игра недоступна.":"Порт занят или сервер не отвечает. Проверьте журнал.";ClearStats();UpdateButtons(false,false);updateIdle=!busy;RefreshUpdateButton();controlsByName["Остановить игру"].Enabled=busy;addresses.Text="Откройте редактор или запустите игру.";tvPolicy.Text="ТВ не подключён.";return;}
   try{
    var d=serializer.Deserialize<Dictionary<string,object>>(Call("/api/launcher/status"));
+   ShowAppearance(d);
    var people=(System.Collections.IList)d["players"];int online=0;foreach(Dictionary<string,object> p in people)if(Convert.ToBoolean(p["online"]))online++;
    var phase=Convert.ToString(d["phase"]);bool auto=Convert.ToString(d["mode"])=="automatic";
    updatingMode=true;try{modeSelect.SelectedIndex=auto?1:0;}finally{updatingMode=false;}
@@ -267,9 +454,10 @@ class QuizApp:Form{
    modeHelp.Text=auto?(phase=="lobby"?"Откройте телевизор, дождитесь игроков и нажмите «Начать автоигру».":"Автоигра: каждый отвечает или пропускает вопрос на телефоне."):
     "Игра с ведущим: откройте телевизор и отсканируйте QR для пульта.";
    var names=new Dictionary<string,string>{{"rounds","Выбор раунда"},{"board","Выбор вопроса"},{"question","Приём ответов"},{"locked","Ответы закрыты"},{"reveal","Ответ раскрыт"},{"lobby","Ожидание запуска"},{"intermission","Результаты раунда"},{"finished","Игра завершена"}};
-   var tv=d["tvStatus"] as Dictionary<string,object>;var display=d["display"] as Dictionary<string,object>;bool tvOnline=Convert.ToBoolean(d["tvConnected"]);string tvDetail=!tvOnline?"ТВ: ожидание подключения":"Звук: "+(!Flag(display,"soundEnabled")?"выключен":Flag(tv,"autoplayBlocked")?"нужно нажатие на ТВ":Flag(tv,"soundReady")?"готов":"проверяется")+"    Полный экран: "+(Flag(tv,"fullscreen")?"включён":!Flag(display,"fullscreenRequested")?"выключен":Flag(tv,"fullscreenBlocked")?"нужно нажатие / настройка ТВ":"ожидание");
+   var tv=d["tvStatus"] as Dictionary<string,object>;var display=d["display"] as Dictionary<string,object>;bool tvOnline=Convert.ToBoolean(d["tvConnected"]);string tvDetail=!tvOnline?"ТВ не подключён.":Flag(tv,"autoplayBlocked")&&Flag(display,"soundEnabled")?"ТВ подключён. Звук заблокирован браузером. Разрешите автовоспроизведение для адреса игры.":"ТВ подключён · звук "+(!Flag(display,"soundEnabled")?"выключен":Flag(tv,"soundReady")?"готов":"проверяется")+(Flag(tv,"fullscreenBlocked")?" · полный экран: средствами браузера":"");
+   tvPolicy.Text=tvDetail;fullText.SetToolTip(tvPolicy,tvDetail);
    var q=d["question"] as Dictionary<string,object>;string detail=q==null?"":Convert.ToString(q["topic"])+" · "+q["price"]+" очков · ответили "+q["answered"]+"/"+(auto?q["expected"]:people.Count)+(phase=="question"&&!auto?" · "+q["seconds"]+" сек.":"");
-   gameStatus.Text=Convert.ToString(d["title"])+" · "+(Convert.ToBoolean(d["paused"])?"Пауза":names.ContainsKey(phase)?names[phase]:phase)+"\n"+(auto?"Без ведущего":"Ведущий: "+(Convert.ToBoolean(d["hostConnected"])?"на связи":"не подключён"))+"    ТВ: "+(Convert.ToBoolean(d["tvConnected"])?"на связи":"не подключён")+"\n"+tvDetail+"\nУчастники: "+online+" на связи / "+people.Count+" зарегистрировано"+(d["round"]==null?"":" · "+d["round"])+"\n"+detail+(q==null?"":"\n"+Convert.ToString(q["prompt"]));
+   gameStatus.Text=Convert.ToString(d["title"])+" · "+(Convert.ToBoolean(d["paused"])?"Пауза":names.ContainsKey(phase)?names[phase]:phase)+"\n"+(auto?"Без ведущего":"Ведущий: "+(Convert.ToBoolean(d["hostConnected"])?"на связи":"не подключён"))+"    ТВ: "+(Convert.ToBoolean(d["tvConnected"])?"на связи":"не подключён")+"\nУчастники: "+online+" на связи / "+people.Count+" зарегистрировано"+(d["round"]==null?"":" · "+d["round"])+"\n"+detail+(q==null?"":"\n"+Convert.ToString(q["prompt"]));
    int done=Convert.ToInt32(d["completedQuestions"]),total=Convert.ToInt32(d["totalQuestions"]);progress.Maximum=Math.Max(1,total);progress.Value=Math.Min(done,progress.Maximum);progressLabel.Text="Разыграно "+done+" / "+total+" вопросов · Раундов завершено "+d["finishedRounds"]+" / "+d["totalRounds"];
    scores.BeginUpdate();try{scores.Items.Clear();foreach(Dictionary<string,object> p in people){var item=new ListViewItem(Convert.ToString(p["name"]));item.SubItems.Add(Convert.ToString(p["score"]));item.SubItems.Add(Convert.ToBoolean(p["online"])?"На связи":"Нет связи");scores.Items.Add(item);}}finally{scores.EndUpdate();}
   }catch{ClearStats();}
@@ -278,6 +466,10 @@ class QuizApp:Form{
  void SelectMode(string mode){Call("/api/launcher/mode",new JavaScriptSerializer().Serialize(new{mode=mode}));RefreshStatus();}
  void AutoStart(){Call("/api/launcher/auto/start","{}");RefreshStatus();}
  void TestAutoControl(){
+  var testPrefs=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Call("/api/launcher/appearance","{\"theme\":\"aurora\",\"snow\":true}"));
+  RefreshStatus();
+  if(!testPrefs.ContainsKey("appearance")||themeSelect.SelectedIndex!=3||!snowChoice.Checked)throw new IOException("PC appearance did not round-trip");
+  themeSelect.SelectedIndex=0;snowChoice.Checked=false;
   SelectMode("automatic");
   var snap=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Call("/api/launcher/status"));
   if(Convert.ToString(snap["mode"])!="automatic"||Convert.ToString(snap["phase"])!="lobby"||modeSelect.SelectedIndex!=1||controlsByName["Начать автоигру"].Enabled||controlsByName["Пульт ведущего"].Enabled)throw new IOException("Automatic lobby controls failed");
@@ -287,5 +479,6 @@ class QuizApp:Form{
   if(modeSelect.SelectedIndex!=0||!controlsByName["Пульт ведущего"].Enabled)throw new IOException("Hosted controls were not restored");
  }
  void Admin(string action){bool temporary=false;if(child==null||child.HasExited){if(action!="reset")throw new Exception("Сначала запустите игру.");StartServer(true);temporary=true;}try{Call("/api/launcher/"+action,"{}");RefreshStatus();}finally{if(temporary)StopServer();}}
- [STAThread]static int Main(string[] args){int p=8787;bool smoke=false;foreach(string a in args){if(a.StartsWith("--port="))int.TryParse(a.Substring(7),out p);if(a=="--smoke")smoke=true;}Application.EnableVisualStyles();var app=new QuizApp(p);if(!smoke){bool created;using(var mutex=new System.Threading.Mutex(true,"LocalPartyQuiz-"+p,out created)){if(!created){MessageBox.Show("Приложение квиза уже открыто. Используйте первое окно.","Квиз");return 0;}Application.Run(app);}return 0;}string result="";try{TestUpdateMetadata();TestVerifiedArchive();Extract();app.StartServer();bool ready=false;for(int i=0;i<100;i++){Thread.Sleep(100);try{app.Call("/api/info");ready=true;break;}catch{}}if(!ready)throw new Exception("Readiness timeout");app.Admin("reset");app.TestAutoControl();app.Admin("replace");string svg=app.Call("/api/qr.svg?text=http%3A%2F%2Flocalhost%2Fhost");if(!svg.Contains("<svg"))throw new Exception("QR failed");app.StopServer();if(app.Listener()!=0)throw new Exception("Stop left listener active");app.StartServer(true);if(!app.Call("/api/editor/draft").Contains("\"draft\""))throw new Exception("Editor draft unavailable");bool denied=false;try{app.Call("/api/state");}catch(WebException e){var response=e.Response as HttpWebResponse;denied=response!=null&&(int)response.StatusCode==409;}if(!denied)throw new Exception("Game API available in editor mode");app.StopServer();app.StartServer();denied=false;try{app.Call("/api/editor/draft");}catch(WebException e){var response=e.Response as HttpWebResponse;denied=response!=null&&(int)response.StatusCode==409;}if(!denied)throw new Exception("Editor API available in game mode");app.StopServer();if(app.Listener()!=0)throw new Exception("Restart/stop left listener active");result="PASS: update metadata, verified archive, embedded server, automatic lobby controls, reset/replace/QR, isolated editor and game modes, verified stop, restart and closed port.";return 0;}catch(Exception e){result="FAIL: "+e;return 1;}finally{try{app.StopServer();}catch(Exception e){result+=" Stop: "+e.Message;}File.WriteAllText(Path.Combine(Path.GetTempPath(),"LocalPartyQuiz-smoke.txt"),result);}}
+ [DllImport("user32.dll")]static extern bool SetProcessDPIAware();
+ [STAThread]static int Main(string[] args){int p=8787;bool smoke=false;foreach(string a in args){if(a.StartsWith("--port="))int.TryParse(a.Substring(7),out p);if(a=="--smoke")smoke=true;}try{SetProcessDPIAware();}catch{}Application.EnableVisualStyles();foreach(string a in args)if(a.StartsWith("--layout-test=")){string outDir=a.Substring(14);try{return TestLayout(outDir);}catch(Exception e){Directory.CreateDirectory(outDir);File.WriteAllText(Path.Combine(outDir,"layout-report.txt"),"FAIL: "+e);return 1;}}var app=new QuizApp(p);if(!smoke){bool created;using(var mutex=new System.Threading.Mutex(true,"LocalPartyQuiz-"+p,out created)){if(!created){MessageBox.Show("Приложение квиза уже открыто. Используйте первое окно.","Квиз");return 0;}Application.Run(app);}return 0;}string result="";try{TestUpdateMetadata();TestVerifiedArchive();Extract();app.StartServer();bool ready=false;for(int i=0;i<100;i++){Thread.Sleep(100);try{app.Call("/api/info");ready=true;break;}catch{}}if(!ready)throw new Exception("Readiness timeout");app.Admin("reset");app.TestAutoControl();app.Admin("replace");string svg=app.Call("/api/qr.svg?text=http%3A%2F%2Flocalhost%2Fhost");if(!svg.Contains("<svg"))throw new Exception("QR failed");app.StopServer();if(app.Listener()!=0)throw new Exception("Stop left listener active");app.StartServer(true);if(!app.Call("/api/editor/draft").Contains("\"draft\""))throw new Exception("Editor draft unavailable");bool denied=false;try{app.Call("/api/state");}catch(WebException e){var response=e.Response as HttpWebResponse;denied=response!=null&&(int)response.StatusCode==409;}if(!denied)throw new Exception("Game API available in editor mode");app.StopServer();app.StartServer();denied=false;try{app.Call("/api/editor/draft");}catch(WebException e){var response=e.Response as HttpWebResponse;denied=response!=null&&(int)response.StatusCode==409;}if(!denied)throw new Exception("Editor API available in game mode");app.StopServer();if(app.Listener()!=0)throw new Exception("Restart/stop left listener active");result="PASS: update metadata, verified archive, embedded server, automatic lobby controls, reset/replace/QR, isolated editor and game modes, verified stop, restart and closed port.";return 0;}catch(Exception e){result="FAIL: "+e;return 1;}finally{try{app.StopServer();}catch(Exception e){result+=" Stop: "+e.Message;}File.WriteAllText(Path.Combine(Path.GetTempPath(),"LocalPartyQuiz-smoke.txt"),result);}}
 }
