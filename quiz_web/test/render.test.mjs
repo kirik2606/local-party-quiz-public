@@ -117,3 +117,15 @@ test('TV renders live coordinator appearance and ignores old local browser setti
  const data=render("state.display={appearance:{theme:'aurora',snow:true}};document.body.dataset={};storage.get=()=> 'theatre';appearance();document.body.dataset");
  assert.equal(data.skin,'aurora');assert.equal(data.snow,'on');
 });
+
+test('a live update arriving during a fetch is fetched again without waiting for polling',async()=>{
+ const revision=await render(`(async()=>{
+  let resolveFirst,calls=0;
+  api=async()=>++calls===1?await new Promise(r=>resolveFirst=r):({revision:2,quiz:{title:'Квиз'},serverTime:Date.now()});
+  setConnection=applyTheme=appearance=frame=stopStaleAutoMedia=patch=render=updateMedia=flushPending=()=>{};
+  const first=sync();await sync();
+  resolveFirst({revision:1,quiz:{title:'Квиз'},serverTime:Date.now()});
+  await first;return state.revision;
+ })()`);
+ assert.equal(revision,2);
+});

@@ -9,7 +9,7 @@ class QuizApp:Form{
  ComboBox modeSelect=new ComboBox();Label modeHelp=new Label();bool updatingMode=false;
  Process child;bool editorMode=false;Dictionary<string,Button> controlsByName=new Dictionary<string,Button>();string token=Guid.NewGuid().ToString("N"),baseUrl;int port;Label status=new Label();Label addresses=new Label();Label gameStatus=new Label();Label progressLabel=new Label();ProgressBar progress=new ProgressBar();ListView scores=new ListView();System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
  readonly Color Ink=Color.FromArgb(22,39,35), Accent=Color.FromArgb(244,203,120), Card=Color.FromArgb(28,57,51), Paper=Color.FromArgb(252,244,227), Muted=Color.FromArgb(189,210,202);
- readonly Panel heading=new Panel(),primary=new Panel(),body=new Panel(),dashboard=new Panel();
+ readonly Panel surface=new Panel(),heading=new Panel(),primary=new Panel(),body=new Panel(),dashboard=new Panel();
  readonly Panel gameCard=new Panel(),appearanceCard=new Panel(),networkCard=new Panel(),scoreCard=new Panel(),toolsCard=new Panel();
  readonly Label headingTitle=new Label(),gameTitle=new Label(),appearanceTitle=new Label(),networkTitle=new Label(),scoreTitle=new Label(),toolsTitle=new Label(),appearanceHint=new Label(),tvPolicy=new Label();
  readonly ComboBox themeSelect=new ComboBox();
@@ -32,7 +32,7 @@ class QuizApp:Form{
   SuspendLayout();
   heading.TabIndex=0;primary.TabIndex=1;body.TabIndex=2;
   heading.BackColor=Ink;primary.BackColor=Ink;body.AutoScroll=true;body.TabStop=false;dashboard.TabStop=false;
-  Controls.Add(heading);Controls.Add(primary);Controls.Add(body);body.Controls.Add(dashboard);
+  surface.Dock=DockStyle.Fill;Controls.Add(surface);surface.Controls.Add(heading);surface.Controls.Add(primary);surface.Controls.Add(body);body.Controls.Add(dashboard);
   TitleLabel(heading,headingTitle,"Local Party Quiz");headingTitle.Font=new Font(Font.FontFamily,18,FontStyle.Bold);
   AddLabel(heading,status,Muted);status.Text="Сервер остановлен";
   Add(primary,"Запустить игру",delegate{StartServer();}).Text="Запустить сервер";
@@ -73,7 +73,7 @@ class QuizApp:Form{
   Add(toolsCard,"Проверить ПК",delegate{MessageBox.Show(this,CheckPc(),"Проверка компьютера");});
   Add(toolsCard,"Компоненты Windows",delegate{Downloads();});
   ClearStats();UpdateButtons(false,false);ResumeLayout(true);ArrangeDashboard();
-  Resize+=delegate{ArrangeDashboard();};
+  surface.Resize+=delegate{ArrangeDashboard();};
   timer.Interval=2000;timer.Tick+=delegate{RefreshStatus();};
   if(!layoutTest)Shown+=delegate{try{RefreshStatus();timer.Start();CheckUpdates();}catch(Exception e){status.Text=e.Message;Log(e.ToString());}};
   FormClosing+=delegate(object sender,FormClosingEventArgs closing){
@@ -112,7 +112,7 @@ class QuizApp:Form{
    h=ArrangeButtons(card,NetworkActions,pad,D(138),cw,137,2)+D(7);
   }else if(card==scoreCard){
    Place(scoreTitle,pad,D(10),cw,D(22));Place(scores,pad,D(34),cw,D(128));
-   scores.Columns[0].Width=Math.Max(D(72),cw-D(131));scores.Columns[1].Width=D(47);scores.Columns[2].Width=D(65);h=D(173);
+   scores.Columns[0].Width=Math.Max(D(72),cw-D(170));scores.Columns[1].Width=D(55);scores.Columns[2].Width=D(96);h=D(173);
   }else{
    Place(toolsTitle,pad,D(10),cw,D(22));Place(updateStatus,pad,D(35),cw,D(32));
    h=ArrangeButtons(card,ToolsActions,pad,D(69),cw,145,3)+D(7);
@@ -120,13 +120,13 @@ class QuizApp:Form{
   Place(card,x,y,w,h);return y+h+D(9);
  }
  void ArrangeDashboard(){
-  if(arranging||ClientSize.Width<=D(60))return;arranging=true;
+  if(arranging||surface.ClientSize.Width<=D(60))return;arranging=true;
   try{
-   int w=ClientSize.Width,margin=D(12);
+   int w=surface.ClientSize.Width,margin=D(12);
    Place(heading,0,0,w,D(59));Place(headingTitle,margin,D(4),w-2*margin,D(31));Place(status,margin,D(36),w-2*margin,D(21));
    int top=heading.Bottom,primaryBottom=ArrangeButtons(primary,PrimaryActions,margin,D(2),w-2*margin,112,5);
    Place(primary,0,top,w,primaryBottom+D(3));top=primary.Bottom;
-   Place(body,0,top,w,ClientSize.Height-top);
+   Place(body,0,top,w,surface.ClientSize.Height-top);
    int wide=w-2*margin-D(18),gap=D(10),left=margin,right=margin;
    layoutColumns=wide>=D(700)?2:1;
    int col=layoutColumns==2?(wide-gap)/2:wide,xx=layoutColumns==2?margin+col+gap:margin;
@@ -175,11 +175,16 @@ class QuizApp:Form{
     int width=narrow?720:spec.StartsWith("1366")?1366:1280, height=narrow?580:spec.StartsWith("1366")?768:720;
     app.layoutScale=scale/100f;app.Font=new Font("Segoe UI",10*app.layoutScale);
     app.headingTitle.Font=new Font("Segoe UI",18*app.layoutScale,FontStyle.Bold);
-    app.MinimumSize=Size.Empty;app.Size=new Size(width,height);
+    // Hosted runners cap top-level HWND size to their desktop (often 1024 px).
+    // Size and capture the actual native client container at each test viewport instead.
+    app.surface.Dock=DockStyle.None;app.surface.Size=new Size(width,height);
+    if(app.surface.ClientSize!=new Size(width,height))throw new IOException("Wrong native viewport size: "+spec);
     app.UpdateButtons(true,false);
     app.controlsByName["Начать автоигру"].Enabled=true;app.modeSelect.Enabled=true;
     app.themeSelect.Enabled=true;app.snowChoice.Enabled=true;
     app.updatingAppearance=true;app.themeSelect.SelectedIndex=1;app.snowChoice.Checked=true;app.updatingAppearance=false;
+    app.updatingMode=true;app.modeSelect.SelectedIndex=1;app.updatingMode=false;
+    app.appearanceHint.Text="На ТВ применяется сразу, без перезагрузки.";
     app.status.Text="Сервер работает  ·  Порт 8787";
     app.gameStatus.Text="Демонстрационная игра · Приём ответов\nБез ведущего  ·  3 участника на связи\nРаунд 1 / 3  ·  Ответили 2 / 3\nВопрос: Какая бывает зима?";
     app.modeHelp.Text="Автоигра: каждый отвечает или пропускает вопрос на телефоне.";
@@ -193,10 +198,11 @@ class QuizApp:Form{
     if(app.body.Top<app.primary.Bottom||app.body.Height<app.D(150))throw new IOException("No usable content viewport: "+spec);
     if(!narrow&&app.appearanceCard.Bottom>app.body.ClientSize.Height)throw new IOException("Landscape appearance controls are below fold: "+spec);
     if(!app.SelectNextControl(null,true,true,true,true)||app.ActiveControl==null)throw new IOException("No keyboard focus: "+spec);
-    using(var bitmap=new Bitmap(width,height)){app.DrawToBitmap(bitmap,new Rectangle(0,0,width,height));bitmap.Save(Path.Combine(output,spec+".png"),System.Drawing.Imaging.ImageFormat.Png);}
+    using(var bitmap=new Bitmap(width,height)){app.surface.DrawToBitmap(bitmap,new Rectangle(0,0,width,height));bitmap.Save(Path.Combine(output,spec+".png"),System.Drawing.Imaging.ImageFormat.Png);}
     int primaryTop=app.primary.Top;app.body.ScrollControlIntoView(app.toolsCard);Application.DoEvents();
     if(app.primary.Top!=primaryTop)throw new IOException("Fixed controls scrolled: "+spec);
-    lines.Add("PASS: fixed commands, focus, scroll separation; "+spec+"; "+app.layoutColumns.ToString()+" column"+(narrow?"":"s")+", content "+app.body.ClientSize.Width+"x"+app.body.ClientSize.Height);
+    int columns=app.layoutColumns;
+    lines.Add("PASS: fixed commands, focus, scroll separation; "+spec+"; "+columns.ToString()+" column"+(narrow?"":"s")+", content "+app.body.ClientSize.Width+"x"+app.body.ClientSize.Height);
    }
    app.Close();
   }
