@@ -24,7 +24,7 @@ class PackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / 'project'
             files = {
-                'server.mjs': 'server', 'public/app.js': 'app',
+                'server.mjs': 'server', 'public/app.js': 'app', 'public/auto-media.js': 'auto',
                 'public/media/test.wav': 'sound', 'quizzes/test/quiz.json': '{}',
                 'tools/editor.mjs': 'editor', 'tools/qr_svg.mjs': 'qr', 'tools/vendor/qrcode-generator.cjs': 'vendor',
                 'tools/vendor/qrcode-generator.source.json': '{}',
@@ -44,7 +44,7 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), second.read_bytes())
             with zipfile.ZipFile(first) as archive:
                 self.assertEqual(set(archive.namelist()), {
-                    'node.exe', 'server.mjs', 'public/app.js', 'public/media/test.wav',
+                    'node.exe', 'server.mjs', 'public/app.js', 'public/auto-media.js', 'public/media/test.wav',
                     'quizzes/test/quiz.json', 'tools/editor.mjs', 'tools/qr_svg.mjs',
                     'tools/vendor/qrcode-generator.cjs', 'tools/vendor/qrcode-generator.source.json',
                 })

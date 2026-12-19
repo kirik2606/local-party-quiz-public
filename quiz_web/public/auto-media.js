@@ -1,0 +1,86 @@
+const localSource=src=>typeof src==='string'&&src.startsWith('/')&&!src.startsWith('//')&&!/[\\\u0000-\u001f]/.test(src);
+export function soundClips(audio={}){
+ return Object.entries(audio).filter(([seconds,src])=>Number(seconds)>0&&localSource(src))
+  .map(([seconds,src])=>({seconds:Number(seconds),src})).sort((a,b)=>a.seconds-b.seconds);
+}
+
+// Only the TV owns playback. A new question or a reveal invalidates all old callbacks.
+export function createAutoMedia({
+ wait=(fn,ms)=>setTimeout(fn,ms),cancel=id=>clearTimeout(id),report=()=>{},update=()=>{},
+}={}){
+ let active=null,soundAllowed=false;
+ const gapMs=15000;
+ const notify=()=>update(active?{
+  kind:active.kind,needsSound:active.needsSound,paused:active.paused,
+  seconds:active.clips[active.index]?.seconds,gap:active.gap,
+ }:null);
+ function stop(){
+  if(!active)return;
+  const previous=active;active=null;
+  if(previous.timer!=null)cancel(previous.timer);
+  previous.element.removeEventListener('ended',previous.onEnded);
+  previous.element.removeEventListener('error',previous.onError);
+  previous.element.pause();notify();
+ }
+ function queue(c){
+  if(active!==c||c.gap)return;
+  c.gap=true;schedule(c);notify();
+ }
+ function schedule(c){
+  if(c.paused||c.timer!=null)return;
+  c.timer=wait(()=>{
+   if(active!==c||c.paused)return;
+   c.timer=null;c.gap=false;c.index=Math.min(c.index+1,c.clips.length-1);play(c,true);
+  },gapMs);
+ }
+ function play(c,fromStart=false){
+  if(active!==c||c.paused)return;
+  const {element,kind}=c,{src}=c.clips[c.index],attempt=++c.attempt;
+  if(element.getAttribute('src')!==src)element.src=src;
+  if(fromStart){try{element.currentTime=0;}catch{}}
+  element.muted=kind==='video'&&(!soundAllowed||c.forceMuted);
+  c.needsSound=element.muted;notify();
+  function failed(error){
+   if(active!==c||c.attempt!==attempt||c.paused||error?.name==='AbortError')return;
+   if(error?.name==='NotAllowedError'){
+    if(kind==='video'&&!element.muted){c.forceMuted=true;play(c);return;}
+    c.needsSound=true;notify();report();
+   }else c.onError();
+  }
+  try{
+   Promise.resolve(element.play()).then(()=>{
+    if(active!==c||c.attempt!==attempt||c.paused)return;
+    c.needsSound=element.muted;notify();report();
+   },failed);
+  }catch(error){failed(error);}
+ }
+ function sync(config,paused=false){
+  if(!config?.clips.length||!config.element){stop();return;}
+  if(active?.key===config.key&&active.element===config.element){setPaused(paused);return;}
+  stop();
+  const c={...config,paused,index:0,timer:null,gap:false,needsSound:false,attempt:0,forceMuted:false};
+  c.onEnded=()=>queue(c);
+  c.onError=()=>{if(active!==c||c.gap)return;report('Не удалось воспроизвести фрагмент. Можно ответить или пропустить вопрос.');queue(c);};
+  active=c;c.element.addEventListener('ended',c.onEnded);c.element.addEventListener('error',c.onError);
+  if(!paused)play(c,true);else notify();
+ }
+ function setPaused(paused){
+  const c=active;if(!c||c.paused===paused)return;
+  c.paused=paused;
+  if(paused){
+   c.attempt++;
+   if(c.timer!=null){cancel(c.timer);c.timer=null;}
+   c.element.pause();
+  }else if(c.gap)schedule(c);
+  else play(c);
+  notify();
+ }
+ function enableSound(){
+  soundAllowed=true;
+  const c=active;if(!c)return false;
+  c.forceMuted=false;c.element.muted=false;c.needsSound=false;
+  if(!c.gap&&!c.paused)play(c);else notify();
+  return true;
+ }
+ return {sync,stop,setPaused,enableSound};
+}

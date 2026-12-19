@@ -1,6 +1,6 @@
 # Сборка и релизы
 
-GitHub Actions запускает проверки Linux и Windows на PR и main. После проверок Windows собирает портативный EXE, тестирует запуск, редактор, остановку и обновляющий модуль. Успешная сборка main публикует ZIP и SHA-256 в Releases с тегом build-N-attempt. PR ничего не публикует.
+GitHub Actions запускает проверки Linux и Windows на PR и main. После проверок Windows собирает портативный EXE, тестирует запуск, редактор, остановку и обновляющий модуль. Успешная сборка main публикует ZIP и SHA-256 в Releases с тегом build-N-attempt. PR не публикует релиз. Для проверки в Actions на 7 дней сохраняется переносимый Windows ZIP с SHA-256.
 
 ```powershell
 node --test quiz_web/test/*.test.mjs

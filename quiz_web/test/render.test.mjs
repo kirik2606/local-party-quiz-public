@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';
-const source=readFileSync(new URL('../public/app.js',import.meta.url),'utf8').replace(/\ninit\(\);\s*$/,'');
-function render(expression,path='/tv'){const nodes={},element=()=>({addEventListener(){},classList:{},getAttribute(){return ''}}),context={document:{querySelector:s=>nodes[s]||(nodes[s]=element()),body:{},addEventListener(){}},location:{pathname:path},localStorage:{getItem(){return null}},setInterval(){},setTimeout(){},clearTimeout(){},URLSearchParams,console};vm.createContext(context);vm.runInContext(source,context);return vm.runInContext(`state={quiz:{badge:'Тест'},players:[],rounds:[{id:'r1',title:'Первый',status:'pending'},{id:'r2',title:'Второй',status:'pending'}]};info={joinUrl:'http://local/play'};${expression}`,context);}
+import {createAutoMedia,soundClips} from '../public/auto-media.js';
+const source=readFileSync(new URL('../public/app.js',import.meta.url),'utf8').replace(/^import.*\n/,'').replace(/\ninit\(\);\s*$/,'');
+function render(expression,path='/tv'){const nodes={},element=()=>({addEventListener(){},classList:{},getAttribute(){return ''}}),context={document:{querySelector:s=>nodes[s]||(nodes[s]=element()),body:{},addEventListener(){}},location:{pathname:path},localStorage:{getItem(){return null}},setInterval(){},setTimeout(){},clearTimeout(){},URLSearchParams,console,createAutoMedia,soundClips};vm.createContext(context);vm.runInContext(source,context);return vm.runInContext(`state={quiz:{badge:'Тест'},players:[],rounds:[{id:'r1',title:'Первый',status:'pending'},{id:'r2',title:'Второй',status:'pending'}]};info={joinUrl:'http://local/play'};${expression}`,context);}
 test('round list renders numbered rounds without depending on score pagination state',()=>{const html=render('roundsScreen()');assert.match(html,/Первый/);assert.match(html,/Второй/);assert.match(html,/>01</);assert.match(html,/>02</);});
 test('TV scoreboard limits visible rows while phone data remains intact',()=>{const html=render("state.players=Array.from({length:25},(_,i)=>({name:'Team'+i,score:100,id:String(i)}));scoreRows()");assert.ok((html.match(/class=\"score-row\"/g)||[]).length<=8);});
 
@@ -91,4 +92,24 @@ test('automatic activation on an open media question never starts the clip or ba
   await activateTvSound(true);return calls;
  })()`);
  assert.equal(result.join(','),'/media/unlock.wav');
+});
+
+test('automatic lobby exposes the phone QR and uses the PC to start, not a hosting claim',()=>{
+ const html=render("state.mode='automatic';state.phase='lobby';automaticScreen()");
+ assert.match(html,/Без ведущего/);assert.match(html,/\/api\/qr\.svg/);assert.match(html,/на компьютере/i);
+ assert.doesNotMatch(html,/data-claim/);
+});
+test('round results use the saved standings, and the final does not count down',()=>{
+ const setup="state.mode='automatic';state.players=[{name:'Новый',score:4}];state.auto={break:{title:'Первый',players:[{name:'Ранее',score:100}]},results:[{players:[{name:'Ранее',score:100}]}]};";
+ const during=render(setup+"state.phase='intermission';state.current=null;automaticScreen()");
+ assert.match(during,/Промежуточные результаты/);assert.match(during,/Ранее/);assert.doesNotMatch(during,/Новый/);
+ const final=render(setup+"state.phase='finished';automaticScreen()");
+ assert.match(final,/Итоги игры/);assert.doesNotMatch(final,/data-break-timer/);
+});
+test('phone offers skip on an automatic media question without loading the clip',()=>{
+ const setup="state.mode='automatic';state.phase='question';state.current={id:'q',instanceId:'a',price:100,topic:'Тема',prompt:'Вопрос',video:'/secret.mp4',options:[],answerType:'text'};";
+ assert.match(render(setup+"state.you={eligible:true};questionBody()","/play"),/data-auto-skip/);
+ assert.doesNotMatch(render(setup+"state.you={eligible:true};questionBody()","/play"),/secret\.mp4/);
+ const late=render(setup+"state.you={eligible:false};questionBody()","/play");
+ assert.match(late,/следующем вопросе/);assert.doesNotMatch(late,/data-auto-skip/);
 });
