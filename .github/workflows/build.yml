@@ -41,6 +41,10 @@ jobs:
       - name: Game integration and load tests
         working-directory: quiz_web
         run: node --test test/*.test.mjs
+      - name: Full answer-video playback in Chrome
+        if: runner.os == 'Linux'
+        working-directory: quiz_web
+        run: node test/reveal-browser-smoke.mjs
       - name: Package isolation and portability tests
         run: python -m unittest discover -s quiz_web/launcher -p test_build.py
 

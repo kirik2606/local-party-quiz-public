@@ -12,7 +12,7 @@ export function createAutoMedia({
  const gapMs=15000;
  const notify=()=>update(active?{
   kind:active.kind,needsSound:active.needsSound,paused:active.paused,
-  seconds:active.clips[active.index]?.seconds,gap:active.gap,
+  seconds:active.clips[active.index]?.seconds,gap:active.gap,finished:active.finished,failed:active.failed,
  }:null);
  function stop(){
   if(!active)return;
@@ -34,7 +34,7 @@ export function createAutoMedia({
   },gapMs);
  }
  function play(c,fromStart=false){
-  if(active!==c||c.paused)return;
+  if(active!==c||c.paused||c.finished||c.failed)return;
   const {element,kind}=c,{src}=c.clips[c.index],attempt=++c.attempt;
   if(element.getAttribute('src')!==src)element.src=src;
   if(fromStart){try{element.currentTime=0;}catch{}}
@@ -44,7 +44,7 @@ export function createAutoMedia({
    if(active!==c||c.attempt!==attempt||c.paused||error?.name==='AbortError')return;
    if(error?.name==='NotAllowedError'){
     if(kind==='video'&&!element.muted){c.forceMuted=true;play(c);return;}
-    c.needsSound=true;notify();report();
+    c.needsSound=true;if(c.once)c.failed=true;notify();report();
    }else c.onError();
   }
   try{
@@ -61,13 +61,13 @@ export function createAutoMedia({
    active.soundEnabled=config.soundEnabled;
    if(changed)active.forceMuted=false;
    const wasPaused=active.paused;setPaused(paused);
-   if(changed&&!paused&&!wasPaused&&!active.gap)play(active);
+   if(changed&&!paused&&!wasPaused&&!active.gap&&!active.finished&&!active.failed)play(active);
    return;
   }
   stop();
-  const c={...config,paused,index:0,timer:null,gap:false,needsSound:false,attempt:0,forceMuted:false};
-  c.onEnded=()=>queue(c);
-  c.onError=()=>{if(active!==c||c.gap)return;report('Не удалось воспроизвести фрагмент. Можно ответить или пропустить вопрос.');queue(c);};
+  const c={...config,paused,index:0,timer:null,gap:false,needsSound:false,attempt:0,forceMuted:false,finished:false,failed:false};
+  c.onEnded=()=>{if(active!==c||c.finished||c.failed)return;if(c.once){c.finished=true;c.attempt++;notify();report();}else queue(c);};
+  c.onError=()=>{if(active!==c||c.gap||c.finished||c.failed)return;if(c.once){c.failed=true;c.attempt++;notify();report('Не удалось воспроизвести видео ответа. Игра продолжится автоматически.');}else{report('Не удалось воспроизвести фрагмент. Можно ответить или пропустить вопрос.');queue(c);}};
   active=c;c.element.addEventListener('ended',c.onEnded);c.element.addEventListener('error',c.onError);
   if(!paused)play(c,true);else notify();
  }
@@ -79,7 +79,7 @@ export function createAutoMedia({
    if(c.timer!=null){cancel(c.timer);c.timer=null;}
    c.element.pause();
   }else if(c.gap)schedule(c);
-  else play(c);
+  else if(!c.finished&&!c.failed)play(c);
   notify();
  }
  return {sync,stop,setPaused};

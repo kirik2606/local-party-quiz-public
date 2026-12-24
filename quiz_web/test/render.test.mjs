@@ -129,3 +129,21 @@ test('a live update arriving during a fetch is fetched again without waiting for
  })()`);
  assert.equal(revision,2);
 });
+
+test('TV plays only explicit answer video once and reports completion scoped to the current attempt',async()=>{
+ const result=await render(`(async()=>{
+  state.mode='automatic';state.gameId='current-game';state.phase='reveal';state.display={soundEnabled:true,musicEnabled:false};state.host={required:false};connected=true;
+  const video=$('#question-video'),calls=[],reports=[],events={};
+  video.src='/answer.webm';video.currentTime=0;video.paused=true;video.ended=false;
+  video.getAttribute=k=>video[k];video.play=()=>{calls.push(video.src);video.paused=false;return Promise.resolve()};video.pause=()=>{video.paused=true};
+  video.addEventListener=(name,fn)=>events[name]=fn;video.removeEventListener=name=>delete events[name];
+  audio.pause=()=>{};music.pause=()=>{};api=async(path,body)=>{if(path==='/api/tv/status')reports.push(body);return {}};
+  state.current={id:'q',instanceId:'attempt',video:'/answer.webm',revealVideo:'/answer.webm'};
+  updateMedia();await Promise.resolve();video.currentTime=9;video.paused=true;video.ended=true;events.ended();
+  updateMedia();const completed=reports.find(r=>r.revealPlayback?.status==='ended')?.revealPlayback;
+  state.current={id:'q2',instanceId:'next',video:'/question.webm'};stopStaleAutoMedia(state);updateMedia();
+  return {calls,completed};
+ })()`);
+ assert.equal(result.calls.join(','),'/answer.webm');
+ assert.equal(result.completed.gameId,'current-game');assert.equal(result.completed.instanceId,'attempt');assert.equal(result.completed.position,9);
+});

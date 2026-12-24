@@ -90,7 +90,11 @@ function updateTimer(){
   document.querySelectorAll('[data-timer]').forEach(el=>{el.textContent=state.phase==='reveal'?'Ответ раскрыт':'Приём ответов';});return;
  }const seconds=Math.max(0,Math.ceil((q.closesAt-(Date.now()+clockOffset))/1000));document.querySelectorAll('[data-timer]').forEach(el=>{el.textContent=isPaused()?'Пауза':state.phase==='reveal'?'Ответ раскрыт':state.phase==='locked'?'Ответы закрыты':seconds+' сек';el.classList.toggle('urgent',seconds<11&&state.phase==='question')})}
 const tvFullscreen=()=>!!(document.fullscreenElement||document.webkitFullscreenElement||document.webkitIsFullScreen);
-async function reportTv(){if(role!=='tv')return;try{await api('/api/tv/status',{soundReady,fullscreen:tvFullscreen(),autoplayBlocked:autoplayBlocked||!!autoMediaStatus?.needsSound,fullscreenBlocked,videoPlaying:!!$('#question-video')&&!$('#question-video').paused})}catch{}}
+async function reportTv(){if(role!=='tv')return;const video=$('#question-video'),q=state?.current;
+ const reveal=automatic()&&state.phase==='reveal'&&q?.revealVideo&&activeAutoQuestion==='reveal:'+q.instanceId&&autoMediaStatus;
+ const revealPlayback=reveal&&video&&!autoMediaStatus.failed
+  ?{gameId:state.gameId,instanceId:q.instanceId,status:autoMediaStatus.finished?'ended':!video.paused&&!video.ended?'playing':'waiting',position:video.currentTime}:undefined;
+ try{await api('/api/tv/status',{soundReady,fullscreen:tvFullscreen(),autoplayBlocked:autoplayBlocked||!!autoMediaStatus?.needsSound,fullscreenBlocked,videoPlaying:!!video&&!video.paused,revealPlayback})}catch{}}
 function requestTvFullscreen(){
  if(role!=='tv'||!state?.display?.fullscreenRequested||tvFullscreen()||fullscreenPending)return Promise.resolve();
  const root=document.documentElement,request=root?.requestFullscreen||root?.webkitRequestFullscreen||root?.webkitRequestFullScreen;
@@ -116,14 +120,16 @@ const autoMedia=createAutoMedia({
  },
 });
 function updateAutoMedia(q,video,d){
- const key=state.phase==='question'&&q?.instanceId;
+ const once=state.phase==='reveal'&&!!q?.revealVideo;
+ const key=q?.instanceId&&(state.phase==='question'?q.instanceId:once?'reveal:'+q.instanceId:'');
  if(video&&!url(q?.video))video=null;
- if(!key||(!video&&(!d.soundEnabled||!q.audio))){autoMedia.stop();activeAutoQuestion='';return;}
+ if(!key||(once&&!video)||(!video&&(!d.soundEnabled||!q.audio))){autoMedia.stop();activeAutoQuestion='';return;}
  activeAutoQuestion=key;
- autoMedia.sync({key,element:video||audio,clips:video?[{src:q.video}]:soundClips(q.audio),kind:video?'video':'audio',soundEnabled:d.soundEnabled},document.hidden||!connected);
+ autoMedia.sync({key,element:video||audio,clips:video?[{src:q.video}]:soundClips(q.audio),kind:video?'video':'audio',soundEnabled:d.soundEnabled,once},document.hidden||!connected);
 }
 function stopStaleAutoMedia(next){
- if(role==='tv'&&activeAutoQuestion&&(next.mode!=='automatic'||next.phase!=='question'||next.current?.instanceId!==activeAutoQuestion)){autoMedia.stop();activeAutoQuestion='';}
+ const key=next.phase==='question'?next.current?.instanceId:next.phase==='reveal'&&next.current?.revealVideo?'reveal:'+next.current.instanceId:'';
+ if(role==='tv'&&activeAutoQuestion&&(next.mode!=='automatic'||key!==activeAutoQuestion)){autoMedia.stop();activeAutoQuestion='';}
 }
 async function playHostedVideo(video,instanceId){
  video.muted=false;

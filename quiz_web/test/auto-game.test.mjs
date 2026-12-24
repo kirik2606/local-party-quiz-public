@@ -12,18 +12,18 @@ const questions = [
  {id:'oral',topicId:'oral',price:100,answerType:'oral'},
  {id:'last',topicId:'last',price:100},
 ];
-async function fixture(t, {presenceMs=10000,onlyOral=false}={}) {
+async function fixture(t, {presenceMs=10000,onlyOral=false,answerVideo=false}={}) {
  const dir=mkdtempSync(joinPath(tmpdir(),'quiz-auto-'));
  const quizFile=joinPath(dir,'quiz.json');
  writeFileSync(quizFile,JSON.stringify({id:'automatic',version:2,title:'Квиз',
   rounds:[{id:'one',title:'Первый',prices:[100,200]},{id:'empty',title:'Пустой'},{id:'oral',title:'Устный'},{id:'last',title:'Финал'}],
   topics:[{id:'a',title:'A',roundId:'one'},{id:'b',title:'B',roundId:'one'},{id:'oral',title:'Устно',roundId:'oral'},{id:'last',title:'Финал',roundId:'last'}],
-  questions:questions.filter(q=>!onlyOral||q.answerType==='oral').map(q=>({prompt:q.id,answerType:'text',answer:'Ёлка',acceptedAnswers:['Новогодняя ёлка'],...q})),
+  questions:questions.filter(q=>!onlyOral||q.answerType==='oral').map(q=>({prompt:q.id,answerType:'text',answer:'Ёлка',acceptedAnswers:['Новогодняя ёлка'],...q,...(answerVideo&&q.id==='a100'?{revealVideo:'/media/answer.mp4'}:{})})),
  }));
  let server,base;
  async function startServer(){
   server=createQuizServer({quizFile,dataDir:joinPath(dir,'data'),launcherToken:'local-fixture',
-   durationMs:10,autoPresenceMs:presenceMs,autoRevealMs:160,autoRoundResultsMs:350});
+   durationMs:10,autoPresenceMs:presenceMs,autoRevealMs:160,autoRevealPlaybackGraceMs:600,autoRoundResultsMs:350});
   server.listen(0,'0.0.0.0');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
  }
  async function stopServer(){
@@ -123,4 +123,33 @@ test('a late join recovers an abandoned question without being allowed to answer
  assert.ok(reveal.players.every(p=>p.score===0));
  const next=await f.until(s=>s.current?.id==='b100',late.token);assert.equal(next.you.eligible,true);
  assert.equal((await f.send(initial,old.token)).status,409);
+});
+
+test('answer-only video is hidden until reveal and waits for TV completion beyond text reveal time',async t=>{
+ const f=await fixture(t,{answerVideo:true});await f.control('mode',{mode:'automatic'});const p=await f.join('А');await f.control('auto/start');
+ const initial=(await f.view()).current;assert.equal(initial.video,undefined);assert.equal(initial.revealVideo,undefined);
+ await f.send(initial,p.token);const reveal=await f.view();assert.equal(reveal.current.revealVideo,'/media/answer.mp4');
+ const report=(status,position,instanceId=initial.instanceId)=>f.request('/api/tv/status',{revealPlayback:{gameId:reveal.gameId,instanceId,status,position}});
+ await report('playing',0);await new Promise(r=>setTimeout(r,240));assert.equal((await f.view()).phase,'reveal');
+ await report('ended',20,'old-attempt');await report('playing',4);assert.equal((await f.view()).current.id,initial.id);
+ await report('ended',8);assert.equal((await f.until(s=>s.phase==='question')).current.id,'b100');
+ assert.equal((await f.view(p.token)).you.score,100);
+});
+test('answer video with no usable TV is bounded and advances; ordinary questions stay on standard timing',async t=>{
+ const f=await fixture(t,{answerVideo:true});await f.control('mode',{mode:'automatic'});const p=await f.join('А');await f.control('auto/start');
+ const initial=(await f.view()).current;await f.send(initial,p.token);
+ const reveal=await f.view();await new Promise(r=>setTimeout(r,240));assert.equal((await f.view()).phase,'reveal');
+ const next=await f.until(s=>s.current?.id==='b100');assert.equal(next.phase,'question');
+ assert.equal((await f.send(next.current,p.token)).status,200);
+ const normal=await f.view();assert.equal(normal.current.revealVideo,undefined);assert.ok(normal.auto.nextAt-normal.serverTime<=160);
+});
+
+test('stale or stalled playback reports cannot indefinitely hold a revealed answer',async t=>{
+ const f=await fixture(t,{answerVideo:true});await f.control('mode',{mode:'automatic'});const p=await f.join('А');await f.control('auto/start');
+ const initial=(await f.view()).current;await f.send(initial,p.token);
+ const reveal=await f.view();const report=(position,gameId=reveal.gameId)=>f.request('/api/tv/status',{revealPlayback:{gameId,instanceId:initial.instanceId,status:'playing',position}});
+ await report(2);const baseline=(await f.view()).auto.nextAt;await new Promise(r=>setTimeout(r,200));
+ await report(2);await report(4,'old-game');await report(-1);assert.equal((await f.view()).auto.nextAt,baseline);
+ await report(3);assert.ok((await f.view()).auto.nextAt>baseline);
+ assert.equal((await f.until(s=>s.current?.id==='b100')).phase,'question');
 });

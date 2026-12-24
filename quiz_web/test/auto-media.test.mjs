@@ -62,3 +62,20 @@ test('a passive TV attempts video sound when allowed without clicking or sending
  assert.deepEqual(video.plays,[['/video',false,0]]);
  assert.equal(status.at(-1).needsSound,false);
 });
+
+test('answer video plays once, reports completion and never schedules a replay',async()=>{
+ const {controller,jobs,status}=setup(),video=new Element();video.src='/answer';
+ const cfg={element:video,clips:[{src:'/answer'}],kind:'video',key:'reveal:q1',once:true};
+ controller.sync(cfg);await Promise.resolve();video.end();
+ assert.equal(jobs.size,0);assert.equal(status.at(-1).finished,true);
+ controller.sync(cfg);controller.setPaused(true);controller.setPaused(false);
+ assert.equal(video.plays.length,1);
+});
+
+test('missing answer video reports failure without retrying and stale completion is ignored',async()=>{
+ const {controller,jobs,status}=setup(),video=new Element();video.src='/answer';
+ controller.sync({element:video,clips:[{src:'/answer'}],kind:'video',key:'reveal:q1',once:true});
+ video.dispatchEvent(new Event('error'));assert.equal(status.at(-1).failed,true);assert.equal(jobs.size,0);
+ video.end();assert.equal(status.at(-1).finished,false);
+ controller.setPaused(true);controller.setPaused(false);assert.equal(video.plays.length,1);
+});
