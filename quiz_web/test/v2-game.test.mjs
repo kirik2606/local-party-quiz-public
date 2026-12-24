@@ -154,3 +154,14 @@ test('TV defaults request sound and fullscreen; status is independent and host s
  await f.act('sound',{enabled:false});await f.act('fullscreen',{enabled:false});await f.restart();state=await f.state();
  assert.equal(state.display.soundEnabled,false);assert.equal(state.display.fullscreenRequested,false);assert.equal(state.tvStatus.connected,false);
 });
+
+test('after all hosted rounds are completed the final phase persists and does not require the old host for viewing',async t=>{
+ const f=await fixture(t),p=await f.join('Финал');
+ for(const [round,ids] of [['r1',['text','oral']],['r2',['choice']]]){
+  assert.equal((await f.act('startRound',{roundId:round})).status,200);
+  for(const id of ids){assert.equal((await f.act('open',{questionId:id})).status,200);await f.act('reveal');await f.act('board');}
+ }
+ const done=await f.state();assert.equal(done.phase,'finished');assert.equal(done.current,null);assert.ok(done.rounds.every(r=>r.status==='finished'));
+ await f.restart();const reloaded=await f.state();assert.equal(reloaded.phase,'finished');assert.equal(reloaded.paused,false);
+ assert.equal(reloaded.players[0].id,p.player.id);
+});

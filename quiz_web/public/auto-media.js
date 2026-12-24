@@ -12,7 +12,7 @@ export function createAutoMedia({
  const gapMs=15000;
  const notify=()=>update(active?{
   kind:active.kind,needsSound:active.needsSound,paused:active.paused,
-  seconds:active.clips[active.index]?.seconds,gap:active.gap,finished:active.finished,failed:active.failed,
+  seconds:active.clips[active.index]?.seconds,gap:active.gap,finished:active.finished,failed:active.failed,firstFinished:active.firstFinished,firstFailed:active.firstFailed,
  }:null);
  function stop(){
   if(!active)return;
@@ -65,9 +65,9 @@ export function createAutoMedia({
    return;
   }
   stop();
-  const c={...config,paused,index:0,timer:null,gap:false,needsSound:false,attempt:0,forceMuted:false,finished:false,failed:false};
-  c.onEnded=()=>{if(active!==c||c.finished||c.failed)return;if(c.once){c.finished=true;c.attempt++;notify();report();}else queue(c);};
-  c.onError=()=>{if(active!==c||c.gap||c.finished||c.failed)return;if(c.once){c.failed=true;c.attempt++;notify();report('Не удалось воспроизвести видео ответа. Игра продолжится автоматически.');}else{report('Не удалось воспроизвести фрагмент. Можно ответить или пропустить вопрос.');queue(c);}};
+  const c={...config,paused,index:0,timer:null,gap:false,needsSound:false,attempt:0,forceMuted:false,finished:false,failed:false,firstFinished:false,firstFailed:false};
+  c.onEnded=()=>{if(active!==c||c.finished||c.failed)return;if(c.once){c.finished=true;c.attempt++;notify();report();}else{c.firstFinished=true;queue(c);report();}};
+  c.onError=()=>{if(active!==c||c.gap||c.finished||c.failed)return;if(c.once){c.failed=true;c.attempt++;notify();report('Не удалось воспроизвести видео ответа. Игра продолжится автоматически.');}else{c.firstFailed=true;queue(c);report('Не удалось воспроизвести фрагмент. Можно ответить или пропустить вопрос.');}};
   active=c;c.element.addEventListener('ended',c.onEnded);c.element.addEventListener('error',c.onError);
   if(!paused)play(c,true);else notify();
  }

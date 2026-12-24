@@ -187,7 +187,7 @@ class QuizApp:Form{
     app.appearanceHint.Text="На ТВ применяется сразу, без перезагрузки.";
     app.status.Text="Сервер работает  ·  Порт 8787";
     app.gameStatus.Text="Демонстрационная игра · Приём ответов\nБез ведущего  ·  3 участника на связи\nРаунд 1 / 3  ·  Ответили 2 / 3\nВопрос: Какая бывает зима?";
-    app.modeHelp.Text="Автоигра: каждый отвечает или пропускает вопрос на телефоне.";
+    app.modeHelp.Text="Автоигра: ответьте или пропустите; при тишине игра ждёт.";
     app.addresses.Text="Игроки: http://192.0.2.10:8787/play\nЭкран ТВ: http://192.0.2.10:8787/tv";
     app.tvPolicy.Text="ТВ подключён · Звук готов";
     app.progressLabel.Text="Разыграно 4 / 15 вопросов";app.progress.Value=28;
@@ -457,12 +457,12 @@ class QuizApp:Form{
    updatingMode=true;try{modeSelect.SelectedIndex=auto?1:0;}finally{updatingMode=false;}
    modeSelect.Enabled=Flag(d,"canChangeMode");
    controlsByName["Начать автоигру"].Enabled=gameReady&&auto&&phase=="lobby"&&online>0;
-   modeHelp.Text=auto?(phase=="lobby"?"Откройте телевизор, дождитесь игроков и нажмите «Начать автоигру».":"Автоигра: каждый отвечает или пропускает вопрос на телефоне."):
+   modeHelp.Text=auto?(phase=="lobby"?"Откройте телевизор, дождитесь игроков и нажмите «Начать автоигру».":"Автоигра: ответьте или пропустите; при тишине игра ждёт."):
     "Игра с ведущим: откройте телевизор и отсканируйте QR для пульта.";
    var names=new Dictionary<string,string>{{"rounds","Выбор раунда"},{"board","Выбор вопроса"},{"question","Приём ответов"},{"locked","Ответы закрыты"},{"reveal","Ответ раскрыт"},{"lobby","Ожидание запуска"},{"intermission","Результаты раунда"},{"finished","Игра завершена"}};
    var tv=d["tvStatus"] as Dictionary<string,object>;var display=d["display"] as Dictionary<string,object>;bool tvOnline=Convert.ToBoolean(d["tvConnected"]);string tvDetail=!tvOnline?"ТВ не подключён.":Flag(tv,"autoplayBlocked")&&Flag(display,"soundEnabled")?"ТВ подключён. Звук заблокирован браузером. Разрешите автовоспроизведение для адреса игры.":"ТВ подключён · звук "+(!Flag(display,"soundEnabled")?"выключен":Flag(tv,"soundReady")?"готов":"проверяется")+(Flag(tv,"fullscreenBlocked")?" · полный экран: средствами браузера":"");
    tvPolicy.Text=tvDetail;fullText.SetToolTip(tvPolicy,tvDetail);
-   var q=d["question"] as Dictionary<string,object>;string detail=q==null?"":Convert.ToString(q["topic"])+" · "+q["price"]+" очков · ответили "+q["answered"]+"/"+(auto?q["expected"]:people.Count)+(phase=="question"&&!auto?" · "+q["seconds"]+" сек.":"");
+   var q=d["question"] as Dictionary<string,object>;string detail=q==null?"":Convert.ToString(q["topic"])+" · "+q["price"]+" очков · ответили "+q["answered"]+"/"+(auto?q["expected"]:people.Count)+(phase=="question"&&q["seconds"]!=null?" · "+q["seconds"]+" сек.":"");
    gameStatus.Text=Convert.ToString(d["title"])+" · "+(Convert.ToBoolean(d["paused"])?"Пауза":names.ContainsKey(phase)?names[phase]:phase)+"\n"+(auto?"Без ведущего":"Ведущий: "+(Convert.ToBoolean(d["hostConnected"])?"на связи":"не подключён"))+"    ТВ: "+(Convert.ToBoolean(d["tvConnected"])?"на связи":"не подключён")+"\nУчастники: "+online+" на связи / "+people.Count+" зарегистрировано"+(d["round"]==null?"":" · "+d["round"])+"\n"+detail+(q==null?"":"\n"+Convert.ToString(q["prompt"]));
    int done=Convert.ToInt32(d["completedQuestions"]),total=Convert.ToInt32(d["totalQuestions"]);progress.Maximum=Math.Max(1,total);progress.Value=Math.Min(done,progress.Maximum);progressLabel.Text="Разыграно "+done+" / "+total+" вопросов · Раундов завершено "+d["finishedRounds"]+" / "+d["totalRounds"];
    scores.BeginUpdate();try{scores.Items.Clear();foreach(Dictionary<string,object> p in people){var item=new ListViewItem(Convert.ToString(p["name"]));item.SubItems.Add(Convert.ToString(p["score"]));item.SubItems.Add(Convert.ToBoolean(p["online"])?"На связи":"Нет связи");scores.Items.Add(item);}}finally{scores.EndUpdate();}

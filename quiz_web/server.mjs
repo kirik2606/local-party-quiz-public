@@ -55,10 +55,11 @@ export function createQuizServer(options={}){
  if(state.quizId!==quiz.id)fail('Для другого квиза укажите отдельную QUIZ_DATA_DIR');
  if(state.active&&!questionById.has(state.active.questionId))fail('Открытого вопроса больше нет в наборе. Верните прежний набор или используйте новый каталог данных.');
  state.mode ||= 'hosted';
- const automatic=()=>state.mode==='automatic',newAuto=()=>({phase:'lobby',results:[],nextAt:null});
- if(automatic())state.auto ||= newAuto();
+ const automatic=()=>state.mode==='automatic',newAuto=()=>({phase:'lobby',results:[],nextAt:null,missed:{}});
+ if(automatic()){state.auto ||= newAuto();state.auto.missed ||= {};}
  state.interruptedRounds ||= [];state.finishedRounds ||= [];state.roundId ??= (v2||automatic())?null:'default';state.hostOwner ||= null;state.replacementArmed ||= false;
  for(const id of automatic()?[]:[...state.finishedRounds])if(quiz.questions.some(q=>qRound(q)===id&&!state.completed.includes(q.id))){state.finishedRounds=state.finishedRounds.filter(x=>x!==id);if(!state.interruptedRounds.includes(id))state.interruptedRounds.push(id);}
+ const hostedFinished=()=>v2&&!automatic()&&!state.roundId&&!state.active&&quiz.questions.length>0&&rounds.every(r=>state.finishedRounds.includes(r.id));
  state.display={soundEnabled:true,musicEnabled:true,musicVolume:quiz.backgroundMusic?.volume??0.08,fullscreenRequested:true,fullscreenSeq:0,videoSeq:0,...state.display};
  if(!isDisplayAppearance(state.display.appearance))state.display.appearance={theme:'default',snow:false};
  if(!state.audioPolicyVersion){state.display.soundEnabled=true;state.audioPolicyVersion=1;}
@@ -68,8 +69,29 @@ export function createQuizServer(options={}){
  const presenceMs=options.autoPresenceMs??15000,revealMs=options.autoRevealMs??6500,roundResultsMs=options.autoRoundResultsMs??18000;
  // A TV must keep demonstrating playback progress. An absent, blocked or stalled TV cannot stall the quiz.
  const revealPlaybackGraceMs=options.autoRevealPlaybackGraceMs??15000, revealPlaybackMaxMs=60*60*1000;
- if(v2&&!automatic()){if(state.active?.phase==='question'&&state.active.remainingMs==null)state.active.remainingMs=Math.max(0,state.active.closesAt-Math.min(Date.now(),state.hostOwner?.lastSeen||Date.now()));state.paused=true;if(state.hostOwner)state.hostOwner.lastSeen=0;}else state.paused=false;
- const clients=new Set(),playerSeen=new Map();let tvSeen=0;
+ if(v2&&!automatic()&&!hostedFinished()){if(state.active?.phase==='question'&&state.active.remainingMs==null)state.active.remainingMs=Math.max(0,state.active.closesAt-Math.min(Date.now(),state.hostOwner?.lastSeen||Date.now()));state.paused=true;if(state.hostOwner)state.hostOwner.lastSeen=0;}else state.paused=false;
+ const mediaGraceMs=options.autoQuestionMediaGraceMs??15000,mediaMaxMs=60*60*1000;
+ const duration=q=>options.durationMs??(q.seconds||45)*1000;
+ const clients=new Set(),playerSeen=new Map(),actualSeen=new Map(),seenBeforeDeadline=new Map();let tvSeen=0;
+ const hasQuestionMedia=q=>!!(q.video||q.questionVideo||q.audio&&Object.keys(q.audio).length);
+ function startAutomaticClock(a,q,now){
+  if(hasQuestionMedia(q)&&(!q.audio||q.video||q.questionVideo||state.display.soundEnabled)){
+   a.closesAt=null;a.questionPlayback={waitUntil:now+mediaGraceMs,maxUntil:now+mediaMaxMs,position:-1};
+  }else a.closesAt=now+duration(q);
+ }
+ // Upgrade of a persisted attempt from releases where automatic questions had no deadline.
+ if(automatic()&&state.active?.phase==='question'&&state.active.closesAt==null&&!state.active.questionPlayback&&!state.active.autoAwaitingResume){
+  startAutomaticClock(state.active,questionById.get(state.active.questionId),Date.now());
+ }
+ function markSeen(id,now=Date.now()){
+  playerSeen.set(id,now);actualSeen.set(id,now);
+  const a=state.active;
+  if(automatic()&&a?.phase==='question'&&(a.closesAt==null||now<=a.closesAt))seenBeforeDeadline.set(id,now);
+ }
+ function seedSeen(a,now){
+  seenBeforeDeadline.clear();
+  for(const id of a.roster){const seen=actualSeen.get(id);if(seen!=null&&now-seen<presenceMs)seenBeforeDeadline.set(id,seen);}
+ }
  // Give the room a reconnect grace period after restarting the PC/server.
  if(automatic()&&state.active?.phase==='question'){
   const now=Date.now();for(const id of state.active.roster)playerSeen.set(id,now);
@@ -77,6 +99,8 @@ export function createQuizServer(options={}){
  const online=(id,now=Date.now())=>now-(playerSeen.get(id)??-Infinity)<presenceMs;
  const sortedPlayers=()=>state.players.map(publicPlayer).sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'ru'));
  const liveRoster=(a,now)=>a.roster.filter(id=>online(id,now));
+ const autoWaiting=id=>(state.auto?.missed?.[id]||0)<2;
+ const waitingRoster=(a,now)=>liveRoster(a,now).filter(id=>a.resumedFromIdle||autoWaiting(id));
 
  const persist=()=>{writeFileSync(stateFile+'.tmp',JSON.stringify(state,null,2));renameSync(stateFile+'.tmp',stateFile);};
  const changed=()=>{state.revision++;persist();for(const res of clients)res.write('data: '+state.revision+'\n\n');};persist();
@@ -84,6 +108,7 @@ export function createQuizServer(options={}){
  function resume(){if(!state.paused)return;state.paused=false;if(state.active?.phase==='question'){state.active.closesAt=Date.now()+(state.active.remainingMs??0);delete state.active.remainingMs;}changed();}
  function expire(){
   if(automatic()){advanceAutomatic(Date.now());return;}
+  if(hostedFinished()){if(state.paused){state.paused=false;changed();}return;}
   if(v2&&(state.replacementArmed||!state.hostOwner||Date.now()-state.hostOwner.lastSeen>heartbeatMs)){pause();return;}
   if(!state.paused&&state.active?.phase==='question'&&Date.now()>=state.active.closesAt){state.active.phase='locked';changed();}
  }
@@ -103,7 +128,10 @@ export function createQuizServer(options={}){
  function openQuestion(q,now=Date.now()){
   const stages=Object.keys(q.audio||{'1':null}).map(Number).filter(Number.isFinite).sort((a,b)=>a-b);
   state.active={questionId:q.id,instanceId:randomUUID(),phase:'question',answers:{},awards:{},results:{},stage:stages[0]||1,audioSeq:0,videoSeq:0,closesAt:automatic()?null:now+(options.durationMs??(q.seconds||45)*1000)};
-  if(automatic())state.active.roster=state.players.map(p=>p.id);
+  if(automatic()){
+   const a=state.active;a.roster=state.players.map(p=>p.id);seedSeen(a,now);
+   startAutomaticClock(a,q,now);
+  }
  }
  function revealQuestion(a){
   if(a.phase==='reveal')return;
@@ -145,12 +173,29 @@ export function createQuizServer(options={}){
  function advanceAutomatic(now){
   const a=state.active,auto=state.auto;
   if(a?.phase==='question'){
-   // Keep an empty room parked. If the original roster is entirely offline after
-   // the grace period, a waiting late join can take part from the next question.
-   const present=liveRoster(a,now);
-   const ready=present.length?present.every(id=>Object.hasOwn(a.answers,id)):state.players.some(p=>online(p.id,now));
-   if(ready){
-    a.expectedCount=new Set([...present,...Object.keys(a.answers)]).size;revealQuestion(a);auto.nextAt=now+revealMs;
+   if(a.autoAwaitingResume)return;
+   const present=liveRoster(a,now),waiting=waitingRoster(a,now),roomOnline=state.players.some(p=>online(p.id,now));
+   const hasAnswers=Object.keys(a.answers).length>0;
+   const ready=hasAnswers&&(present.length?waiting.length>0&&waiting.every(id=>Object.hasOwn(a.answers,id)):roomOnline);
+   if(a.closesAt==null&&a.questionPlayback&&now>=Math.min(a.questionPlayback.waitUntil,a.questionPlayback.maxUntil)){
+    finishQuestionMedia(a,now);changed();
+   }
+   const expired=a.closesAt!=null&&now>=a.closesAt;
+   // Do not play through an unattended room or penalize anyone when nobody engaged.
+   if(expired&&!hasAnswers){
+    a.autoAwaitingResume=true;a.closesAt=null;changed();return;
+   }
+   if(ready||(expired&&roomOnline)){
+    // Only unanswered eligible players actually seen online near the deadline
+    // count as missed. Startup presence grace and disconnected players do not.
+    for(const id of a.roster){
+     if(Object.hasOwn(a.answers,id)){delete auto.missed[id];continue;}
+     if(!autoWaiting(id))continue;
+     const seen=seenBeforeDeadline.get(id);
+     if(expired&&seen!=null&&a.closesAt-seen<presenceMs&&seen<=a.closesAt)auto.missed[id]=(auto.missed[id]||0)+1;
+     else delete auto.missed[id];
+    }
+    a.expectedCount=new Set([...waiting,...Object.keys(a.answers)]).size;revealQuestion(a);auto.nextAt=now+revealMs;
     if(questionById.get(a.questionId)?.revealVideo){
      a.revealPlayback={minUntil:now+revealMs,maxUntil:now+Math.max(revealMs,revealPlaybackMaxMs),position:-1,finished:false};
      auto.nextAt=Math.max(auto.nextAt,now+revealPlaybackGraceMs);
@@ -160,6 +205,19 @@ export function createQuizServer(options={}){
    return;
   }
   if(auto.nextAt!=null&&now>=auto.nextAt){nextAutomatic(now);changed();}
+ }
+ function finishQuestionMedia(a,now){
+  if(!a.questionPlayback)return;
+  delete a.questionPlayback;a.closesAt=now+duration(questionById.get(a.questionId));
+ }
+ // Media starts its answering deadline after the first clip. Missing or stalled TV
+ // cannot prevent this: only fresh forward progress extends the bounded grace.
+ function reportQuestionPlayback(report,now){
+  const a=state.active,p=a?.questionPlayback;
+  if(!automatic()||a?.phase!=='question'||!p||report?.gameId!==state.gameId||report.instanceId!==a.instanceId)return false;
+  if(report.status==='ended'||report.status==='failed'){finishQuestionMedia(a,now);return true;}
+  if(report.status!=='playing'||typeof report.position!=='number'||!Number.isFinite(report.position)||report.position<0||report.position<=p.position)return false;
+  p.position=report.position;p.waitUntil=Math.min(p.maxUntil,now+mediaGraceMs);return true;
  }
  // Reports are scoped to the current revealed attempt, never to the question or an old TV callback.
  function reportRevealPlayback(report,now){
@@ -176,19 +234,19 @@ export function createQuizServer(options={}){
  function view(req){
   expire();const host=isHost(req),player=state.players.find(p=>p.token===req.headers['x-player-token']);
   const a=state.active,q=a&&questionById.get(a.questionId),revealed=a?.phase==='reveal';let current=null;
-  const isAuto=automatic(),eligible=!isAuto||!!(player&&a?.roster.includes(player.id)),submitted=!!(a&&player&&Object.hasOwn(a.answers,player.id));
+  const isAuto=automatic(),eligible=!isAuto||!!(player&&(a?.autoAwaitingResume||a?.roster.includes(player.id))),submitted=!!(a&&player&&Object.hasOwn(a.answers,player.id));
   if(q){
    const topic=quiz.topics.find(t=>t.id===q.topicId);
    current={id:q.id,instanceId:a.instanceId,topic:topic.title,topicId:q.topicId,price:q.price,prompt:q.prompt||'',options:q.options||[],kind:q.kind||'image',answerType:answerType(q),image:revealed?(q.revealImage||q.questionImage):q.questionImage,video:revealed?(q.revealVideo||q.video||q.questionVideo):(q.video||q.questionVideo),revealVideo:revealed?q.revealVideo:undefined,audio:q.audio,audioLabel:q.audioLabel||(q.audio&&Object.keys(q.audio).length===1?'Повторить фрагмент':undefined),stage:a.stage,audioSeq:a.audioSeq,videoSeq:a.videoSeq??0,closesAt:a.closesAt,remainingMs:a.remainingMs,answerCount:Object.keys(a.answers).length};
-   if(isAuto)current.expectedCount=revealed?a.expectedCount:new Set([...liveRoster(a),...Object.keys(a.answers)]).size;
+   if(isAuto){current.autoAwaitingResume=!!a.autoAwaitingResume;current.expectedCount=revealed?a.expectedCount:new Set([...waitingRoster(a),...Object.keys(a.answers)]).size;}
    if(host||revealed)Object.assign(current,{answer:q.answer,detail:q.detail||'',correctOptionId:q.correctOptionId,awards:answerType(q)==='oral'?a.awards:undefined});
   }
-  const connected=!isAuto&&(!v2||!!state.hostOwner&&!state.paused);
-  return {version:v2?2:1,mode:state.mode,auto:isAuto?{nextAt:state.auto.nextAt,break:state.auto.phase==='intermission'?state.auto.results.at(-1):null,results:state.auto.results,online:state.players.filter(p=>online(p.id)).length}:undefined,revision:state.revision,serverTime:Date.now(),gameId:state.gameId,quiz:{id:quiz.id,title:quiz.title,subtitle:quiz.subtitle,badge:quiz.badge,isDemo:quiz.isDemo,emptyTemplate:quiz.emptyTemplate===true,theme:quiz.theme,backgroundMusic:quiz.backgroundMusic},topics:quiz.topics,questions:quiz.questions.map(q=>({id:q.id,topicId:q.topicId,roundId:qRound(q),price:q.price})),completed:state.completed,phase:a?.phase||(isAuto?state.auto.phase:(v2&&!state.roundId?'rounds':'board')),paused:state.paused,
+  const connected=!isAuto&&(!v2||!!state.hostOwner&&!state.paused&&!state.replacementArmed&&Date.now()-state.hostOwner.lastSeen<=heartbeatMs);
+  return {version:v2?2:1,mode:state.mode,auto:isAuto?{nextAt:state.auto.nextAt,break:state.auto.phase==='intermission'?state.auto.results.at(-1):null,results:state.auto.results,online:state.players.filter(p=>online(p.id)).length}:undefined,revision:state.revision,serverTime:Date.now(),gameId:state.gameId,quiz:{id:quiz.id,title:quiz.title,subtitle:quiz.subtitle,badge:quiz.badge,isDemo:quiz.isDemo,emptyTemplate:quiz.emptyTemplate===true,theme:quiz.theme,backgroundMusic:quiz.backgroundMusic},topics:quiz.topics,questions:quiz.questions.map(q=>({id:q.id,topicId:q.topicId,roundId:qRound(q),price:q.price})),completed:state.completed,phase:a?.phase||(isAuto?state.auto.phase:(hostedFinished()?'finished':v2&&!state.roundId?'rounds':'board')),paused:state.paused,
    rounds:rounds.map(r=>({...r,status:state.finishedRounds.includes(r.id)?'finished':state.roundId===r.id?'active':state.interruptedRounds.includes(r.id)?'interrupted':'pending'})),roundId:state.roundId,currentRound:rounds.find(r=>r.id===state.roundId)||null,
    host:{required:v2&&!isAuto,connected,hasOwner:!!state.hostOwner,claimed:!!state.hostOwner,replacementArmed:state.replacementArmed,replacementAllowed:state.replacementArmed,pairingCode:isAuto?undefined:config.pairingCode,claimUrl:isAuto?undefined:urls().claimUrl},display:state.display,tvStatus:{...state.tvStatus,connected:tvSeen>0&&Date.now()-tvSeen<15000},current,
    players:sortedPlayers(),
-   you:player?{...publicPlayer(player),eligible,submitted,skipped:submitted&&a.answers[player.id]===null,submission:a?.answers[player.id]??null,correct:revealed?(a.results?.[player.id]??a.awards?.[player.id]??null):null,awarded:revealed&&(a.results?.[player.id]||a.awards?.[player.id])?q.price:0}:null,
+   you:player?{...publicPlayer(player),eligible,autoWaiting:isAuto?autoWaiting(player.id):undefined,submitted,skipped:submitted&&a.answers[player.id]===null,submission:a?.answers[player.id]??null,correct:revealed?(a.results?.[player.id]??a.awards?.[player.id]??null):null,awarded:revealed&&(a.results?.[player.id]||a.awards?.[player.id])?q.price:0}:null,
    isHost:host,hostAnswers:host&&a?Object.entries(a.answers).map(([id,value])=>({playerId:id,optionId:answerType(q)==='choice'?value:undefined,text:answerType(q)==='text'?value:undefined})):undefined};
  }
  const reply=(res,status,data,headers={})=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...headers});res.end(JSON.stringify(data));};
@@ -288,12 +346,12 @@ export function createQuizServer(options={}){
     const u=urls(),qrFile=resolve(publicDir,'qr.json'),qrUrl=existsSync(qrFile)&&JSON.parse(readFileSync(qrFile,'utf8')).url===u.joinUrl?'/qr.svg':null;
     return reply(res,200,{title:quiz.title,editorMode,gameReady:quiz.questions.length>0,mode:state.mode,...u,qrUrl,hostQrUrl:'/api/qr.svg?text='+encodeURIComponent(u.claimUrl),joinQrUrl:'/api/qr.svg?text='+encodeURIComponent(u.joinUrl)});
    }
-   if(req.method==='GET'&&path==='/api/state'){const p=state.players.find(p=>p.token===req.headers['x-player-token']);if(p)playerSeen.set(p.id,Date.now());return reply(res,200,view(req));}
+   if(req.method==='GET'&&path==='/api/state'){const p=state.players.find(p=>p.token===req.headers['x-player-token']);if(p)markSeen(p.id);return reply(res,200,view(req));}
    if(req.method==='GET'&&path==='/api/launcher/status'){
     const secret=options.launcherToken??process.env.QUIZ_LAUNCHER_TOKEN,incoming=String(req.headers['x-launcher-token']||'');
     if(!secret||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||Buffer.byteLength(incoming)!==Buffer.byteLength(secret)||!timingSafeEqual(Buffer.from(incoming),Buffer.from(secret)))fail('Только локальное приложение',403);
     const v=view(req),now=Date.now();
-    return reply(res,200,{title:quiz.title,mode:state.mode,canChangeMode:canChangeMode(),phase:v.phase,paused:v.paused,hostConnected:v.host.connected,tvConnected:tvSeen>0&&now-tvSeen<15000,tvStatus:v.tvStatus,display:v.display,round:v.currentRound?.title||null,question:v.current?{prompt:v.current.prompt,topic:v.current.topic,price:v.current.price,answered:v.current.answerCount,expected:v.current.expectedCount,seconds:automatic()?null:v.paused?Math.ceil((v.current.remainingMs||0)/1000):Math.max(0,Math.ceil((v.current.closesAt-now)/1000))}:null,totalQuestions:automatic()?quiz.questions.filter(q=>answerType(q)!=='oral').length:quiz.questions.length,completedQuestions:state.completed.length,totalRounds:rounds.length,finishedRounds:state.finishedRounds.length,players:v.players.map(p=>({...p,online:online(p.id,now)}))});
+    return reply(res,200,{title:quiz.title,mode:state.mode,canChangeMode:canChangeMode(),phase:v.phase,paused:v.paused,hostConnected:v.host.connected,tvConnected:tvSeen>0&&now-tvSeen<15000,tvStatus:v.tvStatus,display:v.display,round:v.currentRound?.title||null,question:v.current?{prompt:v.current.prompt,topic:v.current.topic,price:v.current.price,answered:v.current.answerCount,expected:v.current.expectedCount,seconds:v.current.closesAt==null?null:v.paused?Math.ceil((v.current.remainingMs||0)/1000):Math.max(0,Math.ceil((v.current.closesAt-now)/1000))}:null,totalQuestions:automatic()?quiz.questions.filter(q=>answerType(q)!=='oral').length:quiz.questions.length,completedQuestions:state.completed.length,totalRounds:rounds.length,finishedRounds:state.finishedRounds.length,players:v.players.map(p=>({...p,online:online(p.id,now)}))});
    }
    if(req.method==='GET'&&path==='/api/events'){
     res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache','connection':'keep-alive'});res.write('retry: 1200\ndata: '+state.revision+'\n\n');clients.add(res);
@@ -329,7 +387,7 @@ export function createQuizServer(options={}){
       state.auto.phase='playing';nextAutomatic(Date.now());changed();return reply(res,200,{ok:true});
      }
      if(path==='/api/launcher/reset'){
-      state.gameId=randomUUID();state.players=[];playerSeen.clear();state.hostOwner=null;state.hostTokens=[];state.active=null;state.completed=[];state.finishedRounds=[];state.interruptedRounds=[];state.roundId=(v2||automatic())?null:'default';state.paused=!!v2&&!automatic();state.auto=automatic()?newAuto():null;state.replacementArmed=false;
+      state.gameId=randomUUID();state.players=[];playerSeen.clear();actualSeen.clear();seenBeforeDeadline.clear();state.hostOwner=null;state.hostTokens=[];state.active=null;state.completed=[];state.finishedRounds=[];state.interruptedRounds=[];state.roundId=(v2||automatic())?null:'default';state.paused=!!v2&&!automatic();state.auto=automatic()?newAuto():null;state.replacementArmed=false;
       state.tvStatus={soundReady:false,fullscreen:false,autoplayBlocked:false,fullscreenBlocked:false};tvSeen=0;state.display.soundEnabled=true;state.display.fullscreenRequested=true;state.display.fullscreenSeq++;
       config.pairingCode=randomUUID();writeFileSync(configFile,JSON.stringify(config,null,2));changed();return reply(res,200,{ok:true,pairingCode:config.pairingCode});
      }
@@ -342,8 +400,8 @@ export function createQuizServer(options={}){
     }
     if(path==='/api/join'){
      const cookie=req.headers.cookie?.match(/(?:^|;\s*)nyq_player=([a-zA-Z0-9-]+)/)?.[1];let p=state.players.find(p=>p.token===b.token)||state.players.find(p=>p.token===cookie);
-     if(!p){if(automatic()&&state.auto.phase==='finished')fail('Игра уже закончилась',409);if(!automatic()&&v2&&(!state.hostOwner||state.paused))fail('Дождитесь подключения ведущего',409);const name=String(b.name||'').trim().slice(0,36);if(!name)fail('Введите имя игрока или команды');p={id:randomUUID(),token:randomUUID(),name,score:0};state.players.push(p);changed();}
-     playerSeen.set(p.id,Date.now());return reply(res,200,{token:p.token,player:publicPlayer(p)},{'set-cookie':`nyq_player=${p.token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000`});
+     if(!p){if((automatic()&&state.auto.phase==='finished')||hostedFinished())fail('Игра уже закончилась',409);if(!automatic()&&v2&&(!state.hostOwner||state.paused))fail('Дождитесь подключения ведущего',409);const name=String(b.name||'').trim().slice(0,36);if(!name)fail('Введите имя игрока или команды');p={id:randomUUID(),token:randomUUID(),name,score:0};state.players.push(p);changed();}
+     markSeen(p.id);return reply(res,200,{token:p.token,player:publicPlayer(p)},{'set-cookie':`nyq_player=${p.token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000`});
     }
     if(automatic()&&path.startsWith('/api/host/'))fail('Автоигра не использует ведущего',403);
     if(path==='/api/host/claim'){
@@ -362,15 +420,15 @@ export function createQuizServer(options={}){
     }
     if(path==='/api/tv/status'){tvSeen=Date.now();
      const next={soundReady:!!b.soundReady,fullscreen:!!b.fullscreen,autoplayBlocked:!!b.autoplayBlocked,fullscreenBlocked:!!b.fullscreenBlocked,videoPlaying:!!b.videoPlaying};
-     const playbackChanged=reportRevealPlayback(b.revealPlayback,Date.now());
-     if(playbackChanged||Object.keys(next).some(k=>state.tvStatus[k]!==next[k])){state.tvStatus=next;changed();}return reply(res,200,{ok:true});
+     const now=Date.now();const questionChanged=reportQuestionPlayback(b.questionPlayback,now),playbackChanged=reportRevealPlayback(b.revealPlayback,now);
+     if(questionChanged||playbackChanged||Object.keys(next).some(k=>state.tvStatus[k]!==next[k])){state.tvStatus=next;changed();}return reply(res,200,{ok:true});
     }
     if(path==='/api/host/action'){
      if(!isHost(req))fail('Войдите как ведущий',403);if(v2&&state.replacementArmed)fail('На телевизоре выбрана смена ведущего. Подключите новое устройство.',409);touchHost();hostAction(b);return reply(res,200,view(req));
     }
     if(path==='/api/answer'){
      const p=state.players.find(p=>p.token===req.headers['x-player-token']);if(!p)fail('Сначала подключитесь к игре',403);
-     playerSeen.set(p.id,Date.now());expire();
+     markSeen(p.id);expire();
      const a=state.active;if(!a||a.questionId!==b.questionId||((v2||automatic()||b.attemptId)&&b.attemptId!==a.instanceId))fail('Этот вопрос уже закрыт',409);
      const q=questionById.get(a.questionId),type=answerType(q);if(type==='oral')fail('Этот ответ оценивает ведущий',409);
      const skip=automatic()&&b.skip===true;
@@ -378,9 +436,13 @@ export function createQuizServer(options={}){
      const accepted=()=>reply(res,200,{accepted:true,skipped:skip,optionId:!skip&&type==='choice'?value:undefined,text:!skip&&type==='text'?value:undefined});
      if(Object.hasOwn(a.answers,p.id)){if(a.answers[p.id]!==value)fail('Ответ уже принят. Изменить его нельзя',409);return accepted();}
      if(state.paused)fail('Игра на паузе: ведущий переподключается',409);if(a.phase!=='question')fail('Приём ответов завершён',409);
-     if(automatic()&&!a.roster.includes(p.id))fail('Вы подключились после открытия вопроса. Следующий вопрос будет доступен.',409);
+     if(automatic()&&!a.autoAwaitingResume&&!a.roster.includes(p.id))fail('Вы подключились после открытия вопроса. Следующий вопрос будет доступен.',409);
      if(!skip){if(type==='choice'&&!q.options.some(o=>o.id===value))fail('Неизвестный вариант');if(type==='text'&&(!value||value.length>300))fail('Введите ответ до 300 символов');}
-     a.answers[p.id]=value;const revision=state.revision;if(automatic())advanceAutomatic(Date.now());if(state.revision===revision)changed();return accepted();
+     if(automatic()&&a.autoAwaitingResume){
+      delete a.autoAwaitingResume;a.resumedFromIdle=true;a.roster=state.players.map(player=>player.id);
+      const now=Date.now();a.closesAt=now+duration(q);seedSeen(a,now);
+     }
+     a.answers[p.id]=value;if(automatic())delete state.auto.missed[p.id];const revision=state.revision;if(automatic())advanceAutomatic(Date.now());if(state.revision===revision)changed();return accepted();
     }
     fail('Маршрут не найден',404);
    }

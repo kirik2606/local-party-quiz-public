@@ -147,3 +147,10 @@ test('TV plays only explicit answer video once and reports completion scoped to 
  assert.equal(result.calls.join(','),'/answer.webm');
  assert.equal(result.completed.gameId,'current-game');assert.equal(result.completed.instanceId,'attempt');assert.equal(result.completed.position,9);
 });
+
+test('hosted completion renders true final standings and keeps host-only score corrections',()=>{
+ const setup="state.mode='hosted';state.phase='finished';state.players=Array.from({length:10},(_,i)=>({id:String(i),name:'Player'+i,score:100-i}));";
+ const tv=render(setup+'automaticScreen()');assert.match(tv,/Итоги игры/);assert.match(tv,/Player9/);assert.doesNotMatch(tv,/следующий раунд|Промежуточные|data-adjust/);
+ const host=render(setup+'automaticScreen()','/host');assert.match(host,/data-adjust/);
+ assert.match(render(setup+"state.you={id:'0',name:'Player0',score:100};player()",'/play'),/Итоги игры/);
+});

@@ -63,7 +63,7 @@ test('50 simultaneous participants retain identities and scores across 400 answe
     const persisted=JSON.parse(readFileSync(join(dataDir,'state.json'),'utf8'));
     assert.equal(persisted.players.length,50);assert.equal(persisted.completed.length,qi+1);
   }
-  const final=await request('/api/state');assert.equal(final.phase,'rounds');assert.equal(final.completed.length,4);assert.equal(final.paused,false);
+  const final=await request('/api/state');assert.equal(final.phase,'finished');assert.equal(final.completed.length,4);assert.equal(final.paused,false);
   for(const [index,p] of participants.entries()){
     const score=final.players.find(x=>x.id===p.player.id).score;
     assert.equal(score,index%2===0?400:600,'correct prices sum once per participant');
