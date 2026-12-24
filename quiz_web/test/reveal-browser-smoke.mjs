@@ -1,10 +1,10 @@
 // Real browser smoke on an isolated local game. The silent video is synthetic
-// and generated only in the temporary test directory, never in the release.
+// (9 seconds of black frames, no audio). It is never in the release.
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,cpSync,writeFileSync,readFileSync,existsSync,rmSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
-import {spawn,execFileSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createQuizServer} from '../server.mjs';
 
@@ -20,7 +20,7 @@ try{
  const publicDir=join(dir,'public'),dataDir=join(dir,'data'),quizFile=join(dir,'quiz.json');
  cpSync(resolve(import.meta.dirname,'../public'),publicDir,{recursive:true});
  mkdirSync(join(publicDir,'media'),{recursive:true});
- execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=320x180:rate=15','-t','9','-an','-c:v','libvpx-vp9','-b:v','100k','-y',join(publicDir,'media','reveal-test.webm')]);
+ writeFileSync(join(publicDir,'media','reveal-test.webm'),Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAOAEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggNq7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAwZQAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIvG4CBwRr3zucgQAitZyDdW5kiIEAhoVWX1ZQOYOBASPjg4QdzWUA4JCwgaC6gVqagQJVsIRVuYEBElTDZ0B/c3OfY8CAZ8iZRaOHRU5DT0RFUkSHjExhdmY2MS43LjEwM3Nz2mPAi2PFiLxuAgcEa987Z8ilRaOHRU5DT0RFUkSHmExhdmM2MS4xOS4xMDEgbGlidnB4LXZwOWfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDkuMDAwMDAwMDAwAB9DtnVBEeeBAKOmgQAAgIJJg0IACfAFlgA4JBwYQgAAMGAAAGc///9ZrxE7uM+GT4CjlYEB9ACGAECSnABJQAADIAAAWfmG4KOVgQPoAIYAQJKcAErAAAMgAABZ+Ybgo5WBBdwAhgBAkpwAScAAAyAAAFn5huCjlYEH0ACGAECSnABIoAADIAAAWfmG4KOVgQnEAIYAQJKcAEeAAAMgAABZ+Ybgo5WBC7gAhgBAkpwARuAAAyAAAFn5huCjlYENrACGAECSnABGQAADIAAAWfmG4KOVgQ+gAIYAQJKcAEXAAAMgAABZ+Ybgo5WBEZQAhgBAkpwARUAAAyAAAFn5huCjlYETiACGAMCSnABCgAADIAAAWfmG4B9DtnVApeeCFXyjlYEAAACGAECSnABE4AADIAAAWfmG4KOVgQH0AIYAQJKcAERgAAMgAABZ+Ybgo5WBA+gAhgBAkpwARAAAAyAAAFn5huCjlYEF3ACGAECSnABDoAADIAAAWfmG4KOVgQfQAIYAQJKcAENAAAMgAABZ+Ybgo5WBCcQAhgBAkpwAQwAAAyAAAFn5huCjlYELuACGAECSnABCwAADIAAAWfmG4BxTu2uRu4+zgQC3iveBAfGCAajwgQM=','base64'));
  writeFileSync(quizFile,JSON.stringify({id:'reveal-smoke',version:2,title:'Synthetic quiz',
   rounds:[{id:'r',title:'Round',prices:[100,200]}],topics:[{id:'t',title:'Topic',roundId:'r'}],
   questions:[{id:'q1',topicId:'t',price:100,prompt:'Question 1',answerType:'text',answer:'ok',revealVideo:'/media/reveal-test.webm'},
